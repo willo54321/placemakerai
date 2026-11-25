@@ -405,129 +405,7 @@
   gap: 11px;
 }
 
-/* ---- comparison table ------------------------------------------------------ */
-.mkt-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-.mkt-cmp__wrap {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  overflow: hidden;
-}
-.mkt-cmp {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  font-size: 0.98rem;
-}
-.mkt-cmp th,
-.mkt-cmp td {
-  padding: 15px 14px;
-  border-bottom: 1px solid var(--line);
-  text-align: center;
-  vertical-align: middle;
-}
-.mkt-cmp tbody tr:last-child > * {
-  border-bottom: none;
-}
-.mkt-cmp thead th {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--forest-deep);
-  padding-block: 18px;
-}
-.mkt-cmp .mkt-cmp__feature {
-  width: 46%;
-  text-align: left;
-  font-weight: 500;
-  color: var(--ink);
-  padding-left: clamp(16px, 2.4vw, 28px);
-}
-.mkt-cmp .mkt-cmp__ours {
-  background: var(--tint);
-}
-.mkt-cmp thead .mkt-cmp__ours {
-  background: var(--forest);
-  color: #fff;
-}
-.mkt-cmp__yes {
-  display: inline-flex;
-  width: 26px;
-  height: 26px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: #e8efe9;
-  color: var(--ink-soft);
-}
-.mkt-cmp__yes--ours {
-  background: var(--green);
-  color: #fff;
-}
-.mkt-cmp__no {
-  display: inline-flex;
-  color: #b8c1ba;
-}
-.mkt-cmp__partial {
-  display: inline-block;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #8a5a00;
-  background: #fef3c7;
-  border-radius: 999px;
-  padding: 3px 9px;
-}
-.mkt-cmp__ref {
-  margin-left: 3px;
-  font-size: 0.7em;
-  color: var(--green-ink);
-  font-weight: 700;
-}
-.mkt-cmp__notes {
-  margin-top: 18px;
-  font-size: 0.85rem;
-}
-.mkt-cmp__notes ol {
-  list-style: decimal;
-  margin: 0 0 10px;
-  padding-left: 18px;
-  color: var(--ink-soft);
-  display: grid;
-  gap: 4px;
-}
-.mkt-cmp__notes p {
-  font-size: 0.85rem;
-}
 @media (max-width: 640px) {
-  .mkt-cmp {
-    font-size: 0.86rem;
-  }
-  .mkt-cmp th,
-  .mkt-cmp td {
-    padding: 12px 6px;
-  }
-  .mkt-cmp thead th {
-    font-size: 0.64rem;
-    line-height: 1.2;
-    padding-inline: 2px;
-  }
-  .mkt-cmp .mkt-cmp__feature {
-    width: 37%;
-    padding-left: 12px;
-  }
-  .mkt-cmp__sub {
-    font-size: 0.56rem;
-  }
-  .mkt-cmp__partial {
-    font-size: 0.68rem;
-    padding: 2px 6px;
-  }
 }
 
 /* ---- Stripe-style flow ----------------------------------------------------- */
@@ -619,13 +497,6 @@
 }
 .mkt-story__demo {
   grid-area: 1 / 1;
-}
-.mkt-cmp__sub {
-  display: block;
-  margin-top: 2px;
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: var(--ink-soft);
 }
 
 /* Challenge: scattered sources converge into one PlaceMaker window (ConvergeDemo).

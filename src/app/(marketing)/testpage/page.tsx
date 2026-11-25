@@ -4,7 +4,6 @@ import Logos from '@/components/marketing/Logos'
 import Challenge from '@/components/marketing/Challenge'
 import Pillars from '@/components/marketing/Pillars'
 import Website from '@/components/marketing/Website'
-import Compare from '@/components/marketing/Compare'
 import Support from '@/components/marketing/Support'
 
 // The marketing homepage — an overview with one demo per part of the platform;
@@ -23,7 +22,6 @@ export default function MarketingHomePage() {
       <Challenge />
       <Pillars />
       <Website />
-      <Compare />
       <Support />
     </>
   )

@@ -17,6 +17,7 @@ const publicRoutes = [
 // the platform subdomain. Preview deploys and localhost behave as platform.
 const MARKETING_HOSTS = ['placemakerai.io', 'www.placemakerai.io']
 const PLATFORM_ORIGIN = 'https://platform.placemakerai.io'
+const MARKETING_PAGES = ['/privacy', '/consultation', '/stakeholders', '/construction']
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
@@ -34,8 +35,9 @@ export async function middleware(req: NextRequest) {
     if (pathname === '/testpage' || pathname === '/holding') {
       return NextResponse.redirect(new URL('/', req.url), 308)
     }
-    // /api/contact serves the homepage's own form — same-origin, no redirect.
-    if (pathname === '/privacy' || pathname === '/api/contact') {
+    // Feature pages (src/app/(marketing)) and /api/contact — the site's own
+    // demo form — are served here, same-origin, no redirect.
+    if (MARKETING_PAGES.includes(pathname) || pathname === '/api/contact') {
       return NextResponse.next()
     }
     // Any product link shared before the split (logins, embeds, forms, API)

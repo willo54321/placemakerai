@@ -6,25 +6,30 @@ const DOT_SPACING = 24;
 const DOT_RADIUS = 1;
 const MAX_GROW = 1.5;
 const HOVER_RADIUS = 100;
-const BASE_COLOR = 'rgba(11, 40, 24, 0.12)';
 
-// Brand colors for hover effect
-const ORANGE = { r: 255, g: 131, b: 0 };   // #16A34A
-const BLUE = { r: 22, g: 9, b: 62 };        // #0B2818
+type RGB = { r: number; g: number; b: number };
 
-function lerpColor(t: number): string {
-  // t = 0 → orange (closest), t = 1 → blue (furthest)
-  const r = Math.round(ORANGE.r + (BLUE.r - ORANGE.r) * t);
-  const g = Math.round(ORANGE.g + (BLUE.g - ORANGE.g) * t);
-  const b = Math.round(ORANGE.b + (BLUE.b - ORANGE.b) * t);
-  return `${r}, ${g}, ${b}`;
-}
-
-export default function InteractiveDots({ background = 'var(--putty)' }: { background?: string }) {
+export default function InteractiveDots({
+  background = 'var(--putty)',
+  baseColor = 'rgba(11, 40, 24, 0.12)',
+  near = { r: 255, g: 131, b: 0 },
+  far = { r: 22, g: 9, b: 62 },
+}: {
+  background?: string;
+  /** Resting dot colour (any CSS colour). */
+  baseColor?: string;
+  /** Glow colour for dots closest to the cursor. */
+  near?: RGB;
+  /** Glow colour for dots further from the cursor. */
+  far?: RGB;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mouseRef = useRef({ x: -1000, y: -1000 });
   const animRef = useRef<number>(0);
   const dotsRef = useRef<{ x: number; y: number; glow: number }[]>([]);
+  // Kept current each render so the (deps-free) draw loop reads live colours.
+  const cfg = useRef({ baseColor, near, far });
+  cfg.current = { baseColor, near, far };
 
   const initDots = useCallback((width: number, height: number) => {
     const dots: { x: number; y: number; glow: number }[] = [];
@@ -46,11 +51,12 @@ export default function InteractiveDots({ background = 'var(--putty)' }: { backg
 
     const { x: mx, y: my } = mouseRef.current;
     const dpr = window.devicePixelRatio || 1;
+    const { baseColor: base, near: nearC, far: farC } = cfg.current;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // First pass: draw base dots
-    ctx.fillStyle = BASE_COLOR;
+    // First pass: base dots
+    ctx.fillStyle = base;
     for (const dot of dotsRef.current) {
       const dx = dot.x - mx;
       const dy = dot.y - my;
@@ -65,23 +71,21 @@ export default function InteractiveDots({ background = 'var(--putty)' }: { backg
       }
     }
 
-    // Second pass: draw growing dots near cursor with gradient colors
+    // Second pass: dots near the cursor grow and shift colour
     for (const dot of dotsRef.current) {
       const g = dot.glow;
       if (g <= 0.01) continue;
 
       const radius = (DOT_RADIUS + g * MAX_GROW) * dpr;
-      const cx = dot.x * dpr;
-      const cy = dot.y * dpr;
       const alpha = 0.25 + g * 0.6;
+      const t = 1 - g; // 0 = near, 1 = far
+      const r = Math.round(nearC.r + (farC.r - nearC.r) * t);
+      const gg = Math.round(nearC.g + (farC.g - nearC.g) * t);
+      const b = Math.round(nearC.b + (farC.b - nearC.b) * t);
 
-      // g = 1 means closest to cursor (orange), g → 0 means further (blue)
-      const colorT = 1 - g; // 0 = orange, 1 = blue
-      const rgb = lerpColor(colorT);
-
-      ctx.fillStyle = `rgba(${rgb}, ${alpha})`;
+      ctx.fillStyle = `rgba(${r}, ${gg}, ${b}, ${alpha})`;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.arc(dot.x * dpr, dot.y * dpr, radius, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -109,7 +113,6 @@ export default function InteractiveDots({ background = 'var(--putty)' }: { backg
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      // Only track if cursor is within the canvas bounds
       if (x >= 0 && x <= rect.width && y >= 0 && y <= rect.height) {
         mouseRef.current = { x, y };
       } else {
@@ -119,7 +122,6 @@ export default function InteractiveDots({ background = 'var(--putty)' }: { backg
 
     resize();
     window.addEventListener('resize', resize);
-    // Listen on window so we get events even when other elements are on top
     window.addEventListener('mousemove', handleMouseMove);
     animRef.current = requestAnimationFrame(draw);
 

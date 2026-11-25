@@ -1,0 +1,676 @@
+/*
+ * Marketing homepage — rebuilt from the 2026 PlaceMaker AI product brochure.
+ * Light, editorial, SEC Newgate house style: white paper, deep forest-green
+ * section blocks, a bright-green accent, heavy grotesk headings, framed product
+ * screenshots. Colours sampled from the brochure PDF.
+ */
+
+.mkt {
+  /* Aligned to the live product UI (tailwind brand ramp), not the muted brochure print. */
+  --forest: #166534; /* brand-800 — the app sidebar green; section blocks, hero */
+  --forest-deep: #0b2818; /* deepest product green — headings on white, footer */
+  --green: #16a34a; /* brand-600 — THE product accent (buttons, toggles, pins) */
+  --green-ink: #15803d; /* brand-700 — accent dark enough for small text on white (AA) */
+  --paper: #ffffff;
+  --panel: #f4f6f4; /* light grey card */
+  --panel-2: #eef1ee;
+  --line: #e4e9e5; /* hairline borders */
+  --tint: #f0fdf4; /* brand-50 — very light green panel */
+  --ink: #16281d; /* body text on white */
+  --ink-soft: #566059; /* secondary text on white */
+  --on-forest: #ffffff;
+  --on-forest-soft: #c3d8c9; /* muted text on forest */
+  --on-forest-line: rgba(255, 255, 255, 0.16);
+
+  /* DM Sans — the same typeface as the product app (loaded globally in layout.tsx). */
+  font-family: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.mkt *,
+.mkt *::before,
+.mkt *::after {
+  box-sizing: border-box;
+}
+
+/* ---- rhythm ---------------------------------------------------------------- */
+.mkt-container {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+.mkt-section {
+  padding-block: 88px;
+}
+@media (max-width: 760px) {
+  .mkt-section {
+    padding-block: 56px;
+  }
+}
+
+/* ---- type ------------------------------------------------------------------ */
+.mkt h1,
+.mkt h2,
+.mkt h3 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--forest-deep);
+  margin: 0;
+}
+.mkt-h1 {
+  font-size: clamp(2.5rem, 5.2vw, 3.9rem);
+  font-weight: 700;
+  line-height: 1.04;
+}
+.mkt-h2 {
+  font-size: clamp(2rem, 3.8vw, 3rem);
+}
+.mkt-h3 {
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  letter-spacing: -0.01em;
+}
+.mkt-lead {
+  font-size: clamp(1.05rem, 1.5vw, 1.3rem);
+  line-height: 1.5;
+  color: var(--ink);
+  margin: 0;
+}
+.mkt p {
+  margin: 0;
+  line-height: 1.62;
+  color: var(--ink-soft);
+}
+.mkt-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--green-ink);
+  margin: 0 0 18px;
+}
+.mkt-eyebrow::before {
+  content: '';
+  width: 26px;
+  height: 2px;
+  background: var(--green);
+  border-radius: 2px;
+}
+.mkt-eyebrow--plain::before {
+  display: none;
+}
+
+/* on forest-green backgrounds */
+.mkt-on-forest {
+  background: var(--forest);
+  color: var(--on-forest);
+}
+.mkt-on-forest h1,
+.mkt-on-forest h2,
+.mkt-on-forest h3 {
+  color: var(--on-forest);
+}
+.mkt-on-forest p {
+  color: var(--on-forest-soft);
+}
+.mkt-on-forest .mkt-eyebrow {
+  color: #8fd3a4;
+}
+.mkt-on-forest .mkt-eyebrow::before {
+  background: #8fd3a4;
+}
+
+/* ---- buttons --------------------------------------------------------------- */
+.mkt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.98rem;
+  line-height: 1;
+  padding: 14px 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.mkt-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.mkt-btn-primary {
+  background: var(--forest);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(10, 41, 25, 0.25);
+}
+.mkt-btn-primary:hover {
+  background: var(--forest-deep);
+  transform: translateY(-1px);
+}
+.mkt-btn-accent {
+  background: var(--green);
+  color: #06230f;
+}
+.mkt-btn-accent:hover {
+  background: #22c55e; /* brand-500 — lifts on the dark hero */
+  transform: translateY(-1px);
+}
+.mkt-btn-ghost {
+  background: transparent;
+  color: var(--forest-deep);
+  border-color: var(--line);
+}
+.mkt-btn-ghost:hover {
+  border-color: var(--forest);
+  background: #fbfdfb;
+}
+.mkt-btn-on-forest {
+  background: #fff;
+  color: var(--forest-deep);
+}
+.mkt-btn-on-forest:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+.mkt-btn-ghost-on-forest {
+  background: transparent;
+  color: #fff;
+  border-color: var(--on-forest-line);
+}
+.mkt-btn-ghost-on-forest:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ---- cards / panels -------------------------------------------------------- */
+.mkt-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 30px;
+}
+.mkt-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+}
+.mkt-panel-tint {
+  background: var(--tint);
+  border: 1px solid #d7ecdd;
+  border-radius: 18px;
+}
+
+/* ---- framed product screenshot -------------------------------------------- */
+.mkt-frame {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: 0 30px 60px -28px rgba(10, 41, 25, 0.35), 0 10px 24px -16px rgba(10, 41, 25, 0.25);
+}
+.mkt-frame--browser {
+  border-radius: 14px;
+}
+.mkt-frame__bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 14px;
+  background: #f3f5f3;
+  border-bottom: 1px solid var(--line);
+}
+.mkt-frame__dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #cdd5ce;
+}
+.mkt-frame__url {
+  margin-left: 10px;
+  font-size: 0.78rem;
+  color: #7b867d;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 14px;
+}
+.mkt-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ---- numbered pillar ------------------------------------------------------- */
+.mkt-pillar__rule {
+  height: 3px;
+  background: var(--forest-deep);
+  border-radius: 3px;
+  margin-bottom: 20px;
+}
+.mkt-pillar__num {
+  font-size: 2.6rem;
+  font-weight: 900;
+  color: var(--green-ink);
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+/* ---- feature row (screenshot + copy) -------------------------------------- */
+.mkt-feature {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(28px, 5vw, 72px);
+  align-items: center;
+}
+.mkt-feature--flip .mkt-feature__media {
+  order: -1;
+}
+@media (max-width: 860px) {
+  .mkt-feature {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .mkt-feature--flip .mkt-feature__media {
+    order: 0;
+  }
+}
+
+/* ---- nav ------------------------------------------------------------------- */
+.mkt-nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.mkt-nav--scrolled {
+  border-bottom-color: var(--line);
+  box-shadow: 0 1px 0 rgba(10, 41, 25, 0.03);
+}
+.mkt-nav__inner {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mkt-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  font-size: 1.12rem;
+  letter-spacing: -0.02em;
+  color: var(--forest-deep);
+  text-decoration: none;
+}
+.mkt-logo__pin {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--green);
+  color: #fff;
+}
+.mkt-navlinks {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+}
+.mkt-navlink {
+  font-size: 0.93rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.mkt-navlink:hover {
+  color: var(--forest-deep);
+}
+
+/* ---- misc ------------------------------------------------------------------ */
+.mkt-tick {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--green-ink);
+  margin-top: 1px;
+}
+.mkt-on-forest .mkt-tick {
+  background: rgba(255, 255, 255, 0.12);
+  color: #a9e2bb;
+}
+
+.mkt-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.mkt-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mkt-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ---- links ----------------------------------------------------------------- */
+.mkt-textlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--green-ink);
+  text-decoration: none;
+  transition: gap 0.15s ease, color 0.15s ease;
+}
+.mkt-textlink:hover {
+  gap: 11px;
+  color: var(--forest-deep);
+}
+.mkt-linkcard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: 100%;
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.mkt-linkcard:hover {
+  border-color: #cfe3d5;
+  box-shadow: 0 18px 40px -26px rgba(10, 41, 25, 0.4);
+  transform: translateY(-2px);
+}
+.mkt-linkcard:hover .mkt-textlink {
+  gap: 11px;
+}
+
+/* ---- comparison table ------------------------------------------------------ */
+.mkt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.mkt-cmp__wrap {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.mkt-cmp {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.98rem;
+}
+.mkt-cmp th,
+.mkt-cmp td {
+  padding: 15px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  vertical-align: middle;
+}
+.mkt-cmp tbody tr:last-child > * {
+  border-bottom: none;
+}
+.mkt-cmp thead th {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--forest-deep);
+  padding-block: 18px;
+}
+.mkt-cmp .mkt-cmp__feature {
+  width: 46%;
+  text-align: left;
+  font-weight: 500;
+  color: var(--ink);
+  padding-left: clamp(16px, 2.4vw, 28px);
+}
+.mkt-cmp .mkt-cmp__ours {
+  background: var(--tint);
+}
+.mkt-cmp thead .mkt-cmp__ours {
+  background: var(--forest);
+  color: #fff;
+}
+.mkt-cmp__yes {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #e8efe9;
+  color: var(--ink-soft);
+}
+.mkt-cmp__yes--ours {
+  background: var(--green);
+  color: #fff;
+}
+.mkt-cmp__no {
+  display: inline-flex;
+  color: #b8c1ba;
+}
+.mkt-cmp__partial {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #8a5a00;
+  background: #fef3c7;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.mkt-cmp__ref {
+  margin-left: 3px;
+  font-size: 0.7em;
+  color: var(--green-ink);
+  font-weight: 700;
+}
+.mkt-cmp__notes {
+  margin-top: 18px;
+  font-size: 0.85rem;
+}
+.mkt-cmp__notes ol {
+  list-style: decimal;
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--ink-soft);
+  display: grid;
+  gap: 4px;
+}
+.mkt-cmp__notes p {
+  font-size: 0.85rem;
+}
+@media (max-width: 640px) {
+  .mkt-cmp {
+    font-size: 0.86rem;
+  }
+  .mkt-cmp th,
+  .mkt-cmp td {
+    padding: 12px 6px;
+  }
+  .mkt-cmp thead th {
+    font-size: 0.64rem;
+    line-height: 1.2;
+    padding-inline: 2px;
+  }
+  .mkt-cmp .mkt-cmp__feature {
+    width: 37%;
+    padding-left: 12px;
+  }
+  .mkt-cmp__sub {
+    font-size: 0.56rem;
+  }
+  .mkt-cmp__partial {
+    font-size: 0.68rem;
+    padding: 2px 6px;
+  }
+}
+
+/* ---- Stripe-style flow ----------------------------------------------------- */
+/* Two-tone headings: the tail of a heading in a quieter colour. */
+.mkt-mute {
+  color: #8a978e;
+}
+.mkt-on-forest .mkt-mute {
+  color: #8fd3a4;
+}
+
+/* Faint column guides running the length of the page, behind everything. */
+.mkt {
+  position: relative;
+  isolation: isolate;
+}
+.mkt-guides {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.mkt-guides > div {
+  height: 100%;
+  width: calc(100% - 48px);
+  max-width: calc(1200px - 48px);
+  margin-inline: auto;
+  border-right: 1px solid var(--guide);
+  background-image: linear-gradient(to right, var(--guide) 1px, transparent 1px);
+  background-size: 25% 100%;
+}
+.mkt {
+  --guide: rgba(11, 40, 24, 0.055);
+}
+@media (max-width: 760px) {
+  .mkt-guides > div {
+    background-size: 100% 100%;
+  }
+}
+
+/* Forest header block on the feature pages. */
+.mkt-forest-block {
+  padding-bottom: clamp(48px, 6vw, 80px);
+}
+
+/* Homepage hero: the forest backdrop stops part-way down the product frame,
+   so the demo straddles the straight edge into the page. */
+.mkt-hero {
+  position: relative;
+}
+.mkt-hero__bg {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: calc(100% - clamp(150px, 20vw, 290px));
+  background: var(--forest);
+  overflow: hidden;
+}
+.mkt-on-forest--clear {
+  background: transparent;
+}
+
+/* Pinned platform story. */
+.mkt-story {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: clamp(40px, 5vw, 80px);
+  margin-top: 24px;
+}
+.mkt-story__step {
+  min-height: 62vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-left: 26px;
+  border-left: 2px solid var(--line);
+  opacity: 0.38;
+  transition: opacity 0.4s ease, border-color 0.4s ease;
+}
+.mkt-story__step.is-active {
+  opacity: 1;
+  border-left-color: var(--green);
+}
+.mkt-story__stage {
+  position: sticky;
+  top: calc(50vh - min(19vw, 250px));
+  align-self: start;
+  display: grid;
+  margin-top: calc(31vh - min(19vw, 250px));
+}
+.mkt-story__demo {
+  grid-area: 1 / 1;
+}
+.mkt-cmp__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+/* Challenge: scattered sources converge into one PlaceMaker window (ConvergeDemo).
+   The track's height is the scroll distance the story plays over; the stage
+   pins under the 68px nav while it plays. */
+.mkt-converge {
+  position: relative;
+  height: 280vh;
+  /* full-bleed, so the scraps sit in the margins around a large window */
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+}
+.mkt-converge__stage {
+  position: sticky;
+  top: 68px;
+  height: calc(100vh - 68px);
+  display: grid;
+  place-items: center;
+}
+.mkt-converge__window {
+  width: min(880px, 62vw);
+  position: relative;
+  z-index: 1;
+}
+.mkt-converge__bob {
+  animation: mkt-bob 5.5s ease-in-out infinite;
+}
+@keyframes mkt-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@media (max-width: 899px) {
+  .mkt-converge {
+    height: 240vh;
+  }
+  .mkt-converge__stage {
+    align-items: end;
+    padding-bottom: 5vh;
+  }
+  .mkt-converge__window {
+    width: calc(100vw - 32px);
+  }
+}
+/* Full-bleed sections use 100vw; clip (not hidden, which would break sticky)
+   stops a classic scrollbar turning that into a sideways scroll. */
+main.mkt {
+  overflow-x: clip;
+}

@@ -27,8 +27,10 @@ export default function MapBase({ zoom = 16, center = DEFAULT_CENTER }: { zoom?:
   })
 
   if (isLoaded && KEY) {
+    // Decorative: no pointer events, so the Google logo and Terms / report
+    // links (which must stay visible) can't take visitors off the site.
     return (
-      <div style={{ position: 'absolute', inset: 0 }}>
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
         <GoogleMap
           mapContainerStyle={{ width: '100%', height: '100%' }}
           center={center}

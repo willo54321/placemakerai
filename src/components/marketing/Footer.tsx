@@ -37,8 +37,10 @@ export default function Footer() {
               Stakeholder management, public consultation and construction communications for development
               projects — in one platform.
             </p>
-            <p style={{ marginTop: 18, color: '#7fa08c', fontSize: '0.85rem', fontWeight: 600 }}>
-              A product of SEC Newgate UK
+            <p style={{ marginTop: 18, color: '#7fa08c', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 10 }}>
+              A product of
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/marketing/sec-newgate-white.svg" alt="SEC Newgate UK" width={96} height={38} loading="lazy" style={{ display: 'block', height: 38, width: 'auto' }} />
             </p>
           </div>
 

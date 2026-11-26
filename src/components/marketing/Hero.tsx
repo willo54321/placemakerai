@@ -19,8 +19,10 @@ export default function Hero() {
         className="mkt-container mkt-on-forest mkt-on-forest--clear"
         style={{ position: 'relative', paddingTop: 'clamp(48px, 6vw, 80px)', paddingBottom: 'clamp(32px, 3.5vw, 48px)' }}
       >
-        <p className="mkt-eyebrow mkt-eyebrow--plain" style={{ color: '#9ddcb0', marginBottom: 22 }}>
-          PlaceMaker&nbsp;AI&nbsp;&nbsp;·&nbsp;&nbsp;a product of SEC Newgate
+        <p className="mkt-eyebrow mkt-eyebrow--plain" style={{ color: '#9ddcb0', marginBottom: 22, display: 'flex', alignItems: 'center', gap: 12 }}>
+          A product of
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/marketing/sec-newgate-white.svg" alt="SEC Newgate" width={111} height={44} style={{ display: 'block', height: 44, width: 'auto' }} />
         </p>
         <h1 className="mkt-h1" style={{ maxWidth: 1100, fontSize: 'clamp(2.4rem, 4.6vw, 3.6rem)' }}>
           Stakeholder management, public consultation and construction communications{' '}

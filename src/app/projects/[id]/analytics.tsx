@@ -7,6 +7,7 @@ import { toMapImageOverlays } from '@/components/useImageOverlays'
 import { RefreshCw, FileText } from 'lucide-react'
 import { toast } from 'sonner'
 import { Spinner } from '@/components/Spinner'
+import { EstimatedProgress } from '@/components/EstimatedProgress'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import dynamic from 'next/dynamic'
 import type { FeedbackMapPin } from '@/components/FeedbackMap'
@@ -445,7 +446,7 @@ export function AnalyticsTab({ projectId }: AnalyticsTabProps) {
             className="btn-secondary"
             title="Download a draft Statement of Community Involvement as an editable Word document"
           >
-            {generateSci.isPending ? <><Spinner size="sm" /> Writing SCI…</> : <><FileText size={15} /> Generate SCI</>}
+            <FileText size={15} /> Generate SCI
           </button>
           {wordTemplate && (
             <a
@@ -483,6 +484,15 @@ export function AnalyticsTab({ projectId }: AnalyticsTabProps) {
           </button>
         </div>
       </div>
+
+      {generateSci.isPending && (
+        <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+          <EstimatedProgress
+            label="Writing the Statement of Community Involvement"
+            expectedSeconds={Math.min(90, 22 + analysis.feedbackCount * 0.05)}
+          />
+        </div>
+      )}
 
       {/* Section menu */}
       <div className="border-b border-slate-200">

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { RefreshCw, X, Copy, CalendarPlus, FileDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { Spinner } from '@/components/Spinner'
+import { EstimatedProgress } from '@/components/EstimatedProgress'
 import type { StakeholderBrief as Brief, BriefRef } from '@/lib/stakeholder-brief'
 import { downloadBriefPdf } from '@/lib/brief-pdf'
 
@@ -132,9 +133,11 @@ export function StakeholderBriefPanel({
       </div>
 
       {loading && (
-        <div className="flex items-center gap-3 px-4 py-5 text-sm text-slate-500">
-          <Spinner size="sm" />
-          Reading {entryCount} log {entryCount === 1 ? 'entry' : 'entries'}… this takes about 20 seconds.
+        <div className="px-4 py-5">
+          <EstimatedProgress
+            label={`Preparing the brief from ${entryCount} log ${entryCount === 1 ? 'entry' : 'entries'}`}
+            expectedSeconds={Math.min(45, 12 + entryCount * 0.4)}
+          />
         </div>
       )}
 

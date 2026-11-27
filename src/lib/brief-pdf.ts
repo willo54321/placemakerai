@@ -150,9 +150,6 @@ export async function briefPdf(brief: StakeholderBrief): Promise<Uint8Array> {
   // ---- footer on every page ----
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: M, y: 46 }, end: { x: A4[0] - M, y: 46 }, thickness: 0.6, color: C.rule })
-    p.drawText('Prepared with PlaceMaker AI from the project’s engagement log. AI-generated: check before relying on it. Dates show the entries each point comes from.', {
-      x: M, y: 32, size: 7.5, font: regular, color: C.muted, maxWidth: width - 60, lineHeight: 10,
-    })
     const n = `${i + 1} / ${pages.length}`
     p.drawText(n, { x: A4[0] - M - regular.widthOfTextAtSize(n, 8), y: 32, size: 8, font: regular, color: C.muted })
   })

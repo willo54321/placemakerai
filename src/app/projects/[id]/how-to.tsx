@@ -7,7 +7,7 @@ type Role = 'CLIENT' | 'ADMIN' | 'SUPER_ADMIN'
 
 /** One step of an interactive guide: which tab/sub-tab to show, what to spotlight. */
 export interface GuideStep {
-  tab: 'overview' | 'feedback' | 'forms' | 'website' | 'analytics' | 'settings' | 'howto'
+  tab: 'overview' | 'feedback' | 'forms' | 'embed' | 'website' | 'analytics' | 'settings' | 'howto'
   subTab?: 'map' | 'responses'
   /** Drive the Create Form modal open/closed for this step */
   formsModal?: boolean
@@ -240,22 +240,22 @@ export const WALKTHROUGHS: Record<string, GuideStep[]> = {
   ],
   embed: [
     {
-      tab: 'website',
+      tab: 'embed',
       target: null,
-      title: '1. The Website section',
-      body: 'Everything about putting the consultation on your website lives here.',
+      title: '1. The Embed section',
+      body: 'Everything you can put on your own website is listed here — the feedback map, the enquiry form, your signup form and each feedback form you build. Switching embedding on at the top is what makes them live.',
     },
     {
-      tab: 'website',
+      tab: 'embed',
       target: '[data-tour="embed-copy"]',
       title: '2. Copy the embed code',
-      body: 'One small block of code — this button copies it.',
+      body: 'Each row copies one small block of code. Every piece works the same way, so once you have done one you have done them all.',
     },
     {
-      tab: 'website',
+      tab: 'embed',
       target: null,
       title: '3. Paste it — or delegate it',
-      body: 'Paste the code into your website page, or simply email it to whoever manages your website. No other setup is needed on their side.',
+      body: 'Paste the code into your website page, or simply email it to whoever manages your website. No other setup is needed on their side. If your developer would rather keep your existing form, the last section gives them an endpoint to post it to instead.',
     },
   ],
   styling: [

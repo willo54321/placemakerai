@@ -67,7 +67,6 @@ export function FeedbackTab({
   subTabOverride?: SubTab | null
 }) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('map')
-  const [copiedCode, setCopiedCode] = useState(false)
 
   // Deep link from the activity feed: jump straight to the responses list
   useEffect(() => {
@@ -112,22 +111,6 @@ export function FeedbackTab({
     ? `${window.location.origin}/embed/${projectId}`
     : `/embed/${projectId}`
 
-  const embedCode = `<iframe
-  src="${embedUrl}"
-  title="${(project.name || 'Consultation').replace(/"/g, '&quot;')} consultation map"
-  width="100%"
-  height="600"
-  loading="lazy"
-  allow="geolocation"
-  style="border: 1px solid #e5e7eb; border-radius: 8px;"
-></iframe>`
-
-  const copyEmbedCode = () => {
-    navigator.clipboard.writeText(embedCode)
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 2000)
-  }
-
   return (
     <div className="h-full flex flex-col">
       {/* Header with embed info */}
@@ -147,13 +130,6 @@ export function FeedbackTab({
               >
                 <ExternalLink size={12} /> Open
               </a>
-              <button
-                onClick={copyEmbedCode}
-                className="flex items-center gap-1 text-xs text-green-600 hover:text-green-700 px-2 py-1 bg-white rounded border border-green-200"
-              >
-                {copiedCode ? <Check size={12} /> : <Copy size={12} />}
-                {copiedCode ? 'Copied!' : 'Embed Code'}
-              </button>
             </div>
           </div>
         </div>

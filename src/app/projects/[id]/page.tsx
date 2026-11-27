@@ -2,13 +2,14 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useSession } from 'next-auth/react'
-import { ArrowLeft, Users, MapPin, Settings, LayoutDashboard, BarChart3, Globe, Eye, FileText, HelpCircle, Inbox, Mail, Route, HardHat } from 'lucide-react'
+import { ArrowLeft, Users, MapPin, Settings, LayoutDashboard, BarChart3, Globe, Eye, FileText, HelpCircle, Inbox, Mail, Route, HardHat, Code } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useState, Suspense, use, useCallback } from 'react';
 import dynamic from 'next/dynamic'
 import { OverviewTab } from './overview'
 import { SettingsTab } from './settings'
+import { EmbedTab } from './embed'
 import { AnalyticsTab } from './analytics'
 import { EnquiriesTab } from './enquiries'
 import { IssuesTab } from './issues'
@@ -20,6 +21,10 @@ import { ProductTour, type TourStep } from '@/components/ProductTour'
 
 // Per-tab tour copy; steps are assembled from the tabs the user can see.
 const TOUR_COPY: Record<Tab, { title: string; body: string }> = {
+  embed: {
+    title: 'Put it on your website',
+    body: 'Every piece you can drop into your own site — the map, the enquiry form, your feedback forms — each with the code to paste. Embedding is switched on here too.',
+  },
   overview: {
     title: 'Overview & activity',
     body: 'Your at-a-glance summary. The activity feed shows every new piece of feedback the moment residents submit it — with links straight to each item.',
@@ -119,7 +124,7 @@ const ToursTab = dynamic(() => import('./tours').then(mod => ({ default: mod.Tou
   )
 })
 
-type Tab = 'overview' | 'feedback' | 'issues' | 'forms' | 'enquiries' | 'stakeholders' | 'mailing' | 'website' | 'tours' | 'analytics' | 'settings' | 'howto'
+type Tab = 'overview' | 'feedback' | 'issues' | 'forms' | 'enquiries' | 'stakeholders' | 'mailing' | 'embed' | 'website' | 'tours' | 'analytics' | 'settings' | 'howto'
 
 // Deep-link target passed alongside a tab switch (e.g. from the activity
 // feed): jump straight to a specific pin or form response.
@@ -140,7 +145,7 @@ const tabGroups: TabGroup[] = [
   { id: 'top', label: '', tabs: ['overview'] },
   { id: 'collect', label: 'Collect', tabs: ['feedback', 'issues', 'forms', 'enquiries', 'analytics'] },
   { id: 'engage', label: 'Engage', tabs: ['stakeholders', 'mailing'] },
-  { id: 'publish', label: 'Publish', tabs: ['website', 'tours'] },
+  { id: 'publish', label: 'Publish', tabs: ['embed', 'website', 'tours'] },
   { id: 'configure', label: 'Configure', tabs: ['settings'] },
   { id: 'help', label: 'Help', tabs: ['howto'] },
 ]
@@ -324,6 +329,13 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
       id: 'mailing' as Tab,
       label: 'Mailing List',
       icon: Mail,
+      count: 0,
+      adminOnly: false,
+    },
+    {
+      id: 'embed' as Tab,
+      label: 'Embed',
+      icon: Code,
       count: 0,
       adminOnly: false,
     },
@@ -554,7 +566,11 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
               focusResponse={focusItem?.kind === 'response' ? focusItem : null}
               onFocusHandled={() => setFocusItem(null)}
               guideModalOpen={guideFormsModal}
+              isAdmin={Boolean(isAdmin)}
             />
+          )}
+          {activeTab === 'embed' && (
+            <EmbedTab projectId={params.id} project={project} isAdmin={Boolean(isAdmin)} />
           )}
           {activeTab === 'website' && (
             <div className="p-6">
@@ -601,7 +617,7 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
           )}
           {activeTab === 'settings' && (
             <div className="p-6">
-              <SettingsTab projectId={params.id} project={project} />
+              <SettingsTab projectId={params.id} project={project} isAdmin={Boolean(isAdmin)} />
             </div>
           )}
           {activeTab === 'howto' && (

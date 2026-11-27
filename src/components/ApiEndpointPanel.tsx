@@ -65,7 +65,7 @@ export function ApiEndpointPanel({
             </button>
           </div>
         ) : (
-          <p className="text-sm text-slate-500">Turn on embedding in Website settings to accept submissions.</p>
+          <p className="text-sm text-slate-500">Turn on embedding to accept submissions.</p>
         )}
       </div>
       {embedEnabled && (

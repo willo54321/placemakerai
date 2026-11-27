@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchJson } from '@/lib/fetch-json'
 import { Spinner } from '@/components/Spinner'
-import { EmbedCodePanel } from '@/components/EmbedCodePanel'
 import { ModalShell } from '@/components/ModalShell'
 import { toast } from 'sonner'
 import {
@@ -19,6 +18,8 @@ interface Subscriber {
   subscribed: boolean
   unsubscribedAt: string | null
   createdAt: string
+  /** Set when this address is also in the stakeholder register. */
+  stakeholder: { id: string; name: string } | null
 }
 
 interface Campaign {
@@ -141,10 +142,6 @@ export function MailingListTab({ projectId, isAdmin, embedEnabled }: { projectId
         )}
       </div>
 
-      {isAdmin && (
-        <EmbedCodePanel projectId={projectId} path="subscribe" title="Signup form" height={460} embedEnabled={embedEnabled} />
-      )}
-
       {/* Campaigns */}
       <div className="card p-5">
         <h3 className="font-semibold text-slate-900 mb-4">Emails</h3>
@@ -228,7 +225,17 @@ export function MailingListTab({ projectId, isAdmin, embedEnabled }: { projectId
               <tbody className="divide-y divide-slate-100">
                 {subscribers.map(subscriber => (
                   <tr key={subscriber.id}>
-                    <td className="py-2.5 pr-3 text-slate-900">{subscriber.email}</td>
+                    <td className="py-2.5 pr-3 text-slate-900">
+                      {subscriber.email}
+                      {subscriber.stakeholder && (
+                        <span
+                          className="ml-2 align-middle text-xs px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200"
+                          title={`${subscriber.stakeholder.name} is in the stakeholder register`}
+                        >
+                          Stakeholder
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3 text-slate-600">{subscriber.name || '—'}</td>
                     <td className="py-2.5 pr-3 text-slate-600">{SOURCE_LABELS[subscriber.source] ?? subscriber.source}</td>
                     <td className="py-2.5 pr-3">

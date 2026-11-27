@@ -87,7 +87,6 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
   const [filter, setFilter] = useState<Filter>('all')
   const [resolvingPinId, setResolvingPinId] = useState<string | null>(null)
   const [resolveNotes, setResolveNotes] = useState('')
-  const [copiedCode, setCopiedCode] = useState(false)
   const [highlightedPinId, setHighlightedPinId] = useState<string | null>(null)
 
   // Map marker click → scroll the report card into view and flash it
@@ -149,21 +148,6 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
     ? `${window.location.origin}/embed/${projectId}/issues`
     : `/embed/${projectId}/issues`
 
-  const embedCode = `<iframe
-  src="${embedUrl}"
-  width="100%"
-  height="600"
-  frameborder="0"
-  allow="geolocation"
-  style="border: 1px solid #e5e7eb; border-radius: 8px;"
-></iframe>`
-
-  const copyEmbedCode = () => {
-    navigator.clipboard.writeText(embedCode)
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 2000)
-  }
-
   const confirmDelete = (pin: IssuePin) => {
     const preview = pin.comment.length > 120 ? `${pin.comment.slice(0, 120)}…` : pin.comment
     if (confirm(`Permanently delete this issue report${pin.name ? ` from "${pin.name}"` : ''}?\n\n"${preview}"\n\nThis cannot be undone.`)) {
@@ -199,26 +183,9 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
               >
                 <ExternalLink size={14} /> Preview
               </a>
-              <button
-                onClick={copyEmbedCode}
-                className="flex items-center gap-1 text-sm text-orange-600 hover:text-orange-700 px-3 py-1.5 bg-white rounded-lg border border-orange-200"
-              >
-                {copiedCode ? <Check size={14} /> : <Copy size={14} />}
-                {copiedCode ? 'Copied!' : 'Copy Embed'}
-              </button>
             </div>
           )}
         </div>
-        {project.issuesEnabled && project.embedEnabled && (
-          <details className="mt-4">
-            <summary className="text-sm text-orange-700 cursor-pointer hover:underline flex items-center gap-1">
-              <Code size={14} /> Show embed code
-            </summary>
-            <pre className="mt-2 bg-slate-900 text-slate-100 text-xs p-3 rounded-lg overflow-x-auto">
-              <code>{embedCode}</code>
-            </pre>
-          </details>
-        )}
       </div>
 
       {/* Category stats */}

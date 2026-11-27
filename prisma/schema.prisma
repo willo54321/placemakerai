@@ -288,9 +288,17 @@ model FeedbackResponse {
   submittedAt     DateTime     @default(now())
   gdprConsent     Boolean      @default(false)
   gdprConsentDate DateTime?
+  // Whether the team has dealt with this response. Map pins have `approved`,
+  // issues have `resolved` and enquiries have `status`; responses had nothing,
+  // so a team working through a long survey had no way to divide the work or
+  // see where they had got to. Presentational only — it never affects what the
+  // public sees or what the AI analysis reads.
+  handled         Boolean      @default(false)
+  handledAt       DateTime?
   form            FeedbackForm @relation(fields: [formId], references: [id], onDelete: Cascade)
 
   @@index([formId])
+  @@index([formId, handled])
 }
 
 model GeoLayer {

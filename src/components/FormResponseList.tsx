@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Trash2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { answerFields } from '@/lib/form-fields'
 
@@ -12,6 +12,9 @@ export interface NumberedResponse {
   submittedAt: string
   /** Stable submission-order number: the first ever response is #1. */
   responseNumber: number
+  /** Team work-tracking: has someone dealt with this one? */
+  handled?: boolean
+  handledAt?: string | null
 }
 
 /** A form's responses as expandable cards, with delete. */
@@ -50,6 +53,24 @@ export function FormResponseList({
     onError: () => {
       toast.error('Failed to delete — the response is unchanged')
     },
+  })
+
+  const setHandled = useMutation({
+    mutationFn: async ({ responseId, handled }: { responseId: string; handled: boolean }) => {
+      const res = await fetch(`/api/projects/${projectId}/forms/${formId}/responses/${responseId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ handled }),
+      })
+      if (!res.ok) throw new Error(`Failed to update: ${res.status}`)
+      return res.json()
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['form-responses', formId] })
+      queryClient.invalidateQueries({ queryKey: ['project', projectId] })
+      toast.success(variables.handled ? 'Marked as handled' : 'Marked as not handled')
+    },
+    onError: () => toast.error('Could not update — the response is unchanged'),
   })
 
   if (responses.length === 0) {
@@ -102,8 +123,12 @@ export function FormResponseList({
         <div
           key={response.id}
           id={`response-${response.id}`}
-          className={`bg-white rounded-xl border transition-all duration-200 ${
-            isExpanded ? 'border-blue-200 shadow-md ring-1 ring-blue-100' : 'border-slate-200 hover:border-slate-300 hover:shadow-sm'
+          className={`rounded-xl border transition-all duration-200 ${
+            isExpanded
+              ? 'bg-white border-blue-200 shadow-md ring-1 ring-blue-100'
+              : response.handled
+                ? 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                : 'bg-white border-slate-200 hover:border-slate-300 hover:shadow-sm'
           }`}
         >
           <button
@@ -134,6 +159,30 @@ export function FormResponseList({
                     {email}
                   </a>
                 )}
+                {response.handled && (
+                  <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
+                    <Check size={12} aria-hidden="true" /> Handled
+                  </span>
+                )}
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={e => {
+                    e.stopPropagation()
+                    setHandled.mutate({ responseId: response.id, handled: !response.handled })
+                  }}
+                  onKeyDown={e => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setHandled.mutate({ responseId: response.id, handled: !response.handled })
+                  }}
+                  className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200 hover:border-slate-300 cursor-pointer"
+                >
+                  {response.handled
+                    ? <><Undo2 size={12} aria-hidden="true" /> Mark not handled</>
+                    : <><Check size={12} aria-hidden="true" /> Mark handled</>}
+                </span>
               </div>
 
               {/* Date */}

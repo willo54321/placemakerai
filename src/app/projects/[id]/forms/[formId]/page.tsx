@@ -48,6 +48,9 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
   const focusResponseId = searchParams.get('response')
   const [view, setView] = useState<'charts' | 'responses'>(focusResponseId ? 'responses' : 'charts')
   const [filters, setFilters] = useState<ResponseFilters>(EMPTY)
+  // Work-tracking view: lets a team split a long survey between them and see
+  // what is left, rather than scrolling the same list from the top each time.
+  const [handledView, setHandledView] = useState<'all' | 'open' | 'done'>('all')
 
   const { data: form, isLoading, error } = useQuery<FormWithResponses>({
     queryKey: ['form-responses', formId],
@@ -248,7 +251,40 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
             {view === 'charts' ? (
               <FormCharts fields={fields} responses={filtered} note={filterNote} />
             ) : (
-              <FormResponseList projectId={projectId} formId={formId} fields={fields} responses={numbered} focusResponseId={focusResponseId} />
+              <>
+                <div className="flex items-center gap-2 mb-4">
+                  {([['all', 'All'], ['open', 'Not handled'], ['done', 'Handled']] as const).map(([id, label]) => {
+                    const count = id === 'all'
+                      ? numbered.length
+                      : numbered.filter(r => (id === 'done' ? r.handled : !r.handled)).length
+                    return (
+                      <button
+                        key={id}
+                        onClick={() => setHandledView(id)}
+                        aria-pressed={handledView === id}
+                        className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${
+                          handledView === id
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        {label} ({count})
+                      </button>
+                    )
+                  })}
+                </div>
+                <FormResponseList
+                  projectId={projectId}
+                  formId={formId}
+                  fields={fields}
+                  responses={
+                    handledView === 'all'
+                      ? numbered
+                      : numbered.filter(r => (handledView === 'done' ? r.handled : !r.handled))
+                  }
+                  focusResponseId={focusResponseId}
+                />
+              </>
             )}
           </div>
         )}

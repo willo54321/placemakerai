@@ -27,6 +27,17 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     }),
     prisma.project.findUnique({ where: { id: params.id }, select: { emailLocalPart: true } }),
   ])
+
+  // Whether each stakeholder is also on the project mailing list, so the
+  // register shows who is already receiving the project's updates.
+  const subscribed = new Set(
+    (
+      await prisma.subscriber.findMany({
+        where: { projectId: params.id, subscribed: true },
+        select: { email: true },
+      })
+    ).map(sub => sub.email.trim().toLowerCase())
+  )
   const logAddress = inboundEmailEnabled() && project?.emailLocalPart
     ? `${project.emailLocalPart}@${getSenderDomain()}`
     : null
@@ -46,6 +57,7 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     longitude: s.longitude,
     engagementCount: s._count.engagements,
     lastEngagedAt: s.engagements[0]?.date ?? null,
+    onMailingList: Boolean(s.email && subscribed.has(s.email.trim().toLowerCase())),
     createdAt: s.createdAt,
   }))
 

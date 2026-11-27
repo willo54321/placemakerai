@@ -40,6 +40,8 @@ interface StakeholderRow {
   interest: number | null
   engagementCount: number
   lastEngagedAt: string | null
+  /** Also on the project mailing list, so they get the campaign emails. */
+  onMailingList?: boolean
 }
 
 interface Engagement {
@@ -377,6 +379,14 @@ export function StakeholdersTab({
                         <MessageSquare size={11} /> {s.engagementCount}
                       </span>
                       {s.lastEngagedAt && <span>· last {fmtDate(s.lastEngagedAt)}</span>}
+                      {s.onMailingList && (
+                        <span
+                          className="text-xs px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200"
+                          title="This address is on the project mailing list and receives campaign emails"
+                        >
+                          On mailing list
+                        </span>
+                      )}
                     </div>
                   </button>
                 </li>

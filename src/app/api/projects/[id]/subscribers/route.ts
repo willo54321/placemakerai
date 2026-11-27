@@ -13,7 +13,30 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     where: { projectId: params.id },
     orderBy: { createdAt: 'desc' },
   })
-  return NextResponse.json(subscribers)
+
+  // Mark the ones who are also in the stakeholder register. The same person
+  // often reaches a project three ways — an enquiry, a register entry and a
+  // mailing-list opt-in — and without this the campaign composer has no way
+  // of knowing it is about to email someone the team is actively managing.
+  const stakeholders = await prisma.stakeholder.findMany({
+    where: { projectId: params.id, email: { not: null } },
+    select: { id: true, name: true, email: true, influence: true, interest: true },
+  })
+  const byEmail = new Map(
+    stakeholders
+      .filter(st => st.email)
+      .map(st => [st.email!.trim().toLowerCase(), st])
+  )
+
+  return NextResponse.json(
+    subscribers.map(sub => {
+      const match = byEmail.get(sub.email.trim().toLowerCase())
+      return {
+        ...sub,
+        stakeholder: match ? { id: match.id, name: match.name } : null,
+      }
+    })
+  )
 }
 
 // POST - add a subscriber manually. gdprConsent stays false on manual adds:

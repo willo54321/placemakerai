@@ -127,7 +127,7 @@ export default function BriefMeDemo({ progress }: { progress?: MotionValue<numbe
             <Heading p={p} at={AT.raisedHead} reduced={reduced}>What they’ve raised</Heading>
             {RAISED.map((r, i) => (
               <Item key={r.t} p={p} at={AT.raised[i]} reduced={reduced}>
-                <span style={{ width: 4, height: 4, borderRadius: 999, background: '#94a3b8', marginTop: '0.55em', flex: 'none' }} />
+                <span style={{ ...text, height: '1.4em', display: 'flex', alignItems: 'center', flex: 'none' }}><span style={{ width: 4, height: 4, borderRadius: 999, background: '#94a3b8' }} /></span>
                 <span style={text}>{r.t}<Chips d={r.d} /></span>
               </Item>
             ))}
@@ -135,7 +135,7 @@ export default function BriefMeDemo({ progress }: { progress?: MotionValue<numbe
             <Heading p={p} at={AT.promisedHead} reduced={reduced}>What the team has promised</Heading>
             {PROMISED.map((c, i) => (
               <Item key={c.t} p={p} at={AT.promised[i]} reduced={reduced}>
-                <span style={{ fontSize: fs(6, 0.68, 8.5), fontWeight: 700, color: STATUS[c.s].c, background: STATUS[c.s].bg, borderRadius: 4, padding: '1px 5px', flex: 'none', marginTop: 1 }}>{c.s}</span>
+                <span style={{ ...text, height: '1.4em', display: 'flex', alignItems: 'center', flex: 'none' }}><span style={{ fontSize: fs(6, 0.68, 8.5), fontWeight: 700, lineHeight: 1.5, color: STATUS[c.s].c, background: STATUS[c.s].bg, borderRadius: 4, padding: '0 5px' }}>{c.s}</span></span>
                 <span style={text}>{c.t}<Chips d={c.d} /></span>
               </Item>
             ))}
@@ -143,7 +143,7 @@ export default function BriefMeDemo({ progress }: { progress?: MotionValue<numbe
             <Heading p={p} at={AT.openHead} reduced={reduced}>Still open</Heading>
             {OPEN.map((o, i) => (
               <Item key={o.t} p={p} at={AT.open[i]} reduced={reduced}>
-                <span style={{ width: 4, height: 4, borderRadius: 999, background: '#F59E0B', marginTop: '0.55em', flex: 'none' }} />
+                <span style={{ ...text, height: '1.4em', display: 'flex', alignItems: 'center', flex: 'none' }}><span style={{ width: 4, height: 4, borderRadius: 999, background: '#F59E0B' }} /></span>
                 <span style={text}>{o.t}<Chips d={o.d} /></span>
               </Item>
             ))}

@@ -58,9 +58,41 @@ function buildSentimentOverTime(
     else bucket.neutral++
   })
 
-  return Array.from(buckets.entries())
-    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-    .map(([week, counts]) => ({ week, ...counts }))
+  // Every week from the first to the last, so quiet weeks show as zero
+  // rather than vanishing from the timeline.
+  const keys = Array.from(buckets.keys()).sort()
+  if (keys.length === 0) return []
+  const out: Array<{ week: string; support: number; neutral: number; object: number }> = []
+  for (let d = new Date(keys[0]); d.toISOString().slice(0, 10) <= keys[keys.length - 1]; d.setUTCDate(d.getUTCDate() + 7)) {
+    const week = d.toISOString().slice(0, 10)
+    out.push({ week, ...(buckets.get(week) ?? { support: 0, neutral: 0, object: 0 }) })
+  }
+  return out
+}
+
+/**
+ * Moments that tend to move the response numbers — public events, letter
+ * drops and mailing-list sends — for marking on the stance timeline.
+ */
+async function buildMilestones(projectId: string): Promise<Array<{ date: string; label: string; kind: 'event' | 'letter' | 'campaign' }>> {
+  const [engagements, campaigns] = await Promise.all([
+    prisma.stakeholderEngagement.findMany({
+      where: { stakeholder: { projectId }, type: { in: ['event', 'letter'] } },
+      select: { type: true, title: true, date: true },
+    }),
+    prisma.campaign.findMany({ where: { projectId, status: 'sent', sentAt: { not: null } }, select: { subject: true, sentAt: true } }),
+  ])
+  const seen = new Set<string>()
+  const out: Array<{ date: string; label: string; kind: 'event' | 'letter' | 'campaign' }> = []
+  const add = (date: Date, label: string, kind: 'event' | 'letter' | 'campaign') => {
+    const key = `${date.toISOString().slice(0, 10)}|${label.toLowerCase()}`
+    if (seen.has(key)) return // the same event logged against several stakeholders
+    seen.add(key)
+    out.push({ date: date.toISOString(), label, kind })
+  }
+  engagements.forEach(e => add(e.date, e.title, e.type as 'event' | 'letter'))
+  campaigns.forEach(c => add(c.sentAt!, c.subject, 'campaign'))
+  return out.sort((a, b) => a.date.localeCompare(b.date))
 }
 
 // GET - Retrieve the cached analysis, advancing an in-flight run if its batch
@@ -131,6 +163,7 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
             return NextResponse.json({
               analysis,
               sentimentOverTime: buildSentimentOverTime(feedbackItems, analysis),
+              milestones: await buildMilestones(projectId),
               needsUpdate: false,
               lastAnalyzed: new Date(),
               feedbackCount: feedbackItems.length,
@@ -204,6 +237,7 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
   return NextResponse.json({
     analysis: completedAnalysis,
     sentimentOverTime: buildSentimentOverTime(feedbackItems, completedAnalysis),
+    milestones: await buildMilestones(projectId),
     needsUpdate: cached.feedbackHash !== currentHash || cached.status === 'failed',
     analysisFailed: cached.status === 'failed' || undefined,
     lastAnalyzed: cached.updatedAt,

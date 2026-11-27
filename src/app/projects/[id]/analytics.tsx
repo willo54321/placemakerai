@@ -8,13 +8,13 @@ import { RefreshCw, FileText } from 'lucide-react'
 import { toast } from 'sonner'
 import { Spinner } from '@/components/Spinner'
 import { EstimatedProgress } from '@/components/EstimatedProgress'
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import dynamic from 'next/dynamic'
 import type { FeedbackMapPin } from '@/components/FeedbackMap'
 import { CampaignDetection, CampaignAnalysis, ResponsesExplorer } from '@/components/analytics'
 import { FeedbackBreakdown, StanceBar, STANCE_COLORS } from '@/components/analytics/PlotComparison'
 import { ThemesTable } from '@/components/analytics/ThemesTable'
-import { Section, StatStrip, StanceLegend, pct } from '@/components/analytics/report-ui'
+import { StanceByWeek, type Milestone } from '@/components/analytics/StanceByWeek'
+import { Section, StatStrip, pct } from '@/components/analytics/report-ui'
 import { EngagementPanels } from '@/components/analytics/EngagementPanels'
 
 /**
@@ -146,24 +146,6 @@ interface AnalysisData {
   feedbackCount: number
 }
 
-// Custom tooltip component for brand consistency
-const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }> }) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-white shadow-lg rounded-lg border border-slate-200 p-3">
-        {payload.map((entry, index) => (
-          <div key={index} className="flex items-center gap-2 text-sm">
-            <span className="w-3 h-3 rounded-full" style={{ backgroundColor: entry.color }} />
-            <span className="text-slate-600">{entry.name}:</span>
-            <span className="font-semibold text-slate-900">{entry.value}</span>
-          </div>
-        ))}
-      </div>
-    )
-  }
-  return null
-}
-
 /**
  * A live m:ss counter from a start time, ticking once a second. Shows how long
  * the run has actually been going — the Batch API doesn't report partial
@@ -291,6 +273,7 @@ export function AnalyticsTab({ projectId }: AnalyticsTabProps) {
     | Array<{ week: string; support: number; neutral: number; object: number }>
     | undefined
   const newResponses = (data?.newResponses as number | undefined) ?? 0
+  const milestones = (data?.milestones as Milestone[] | undefined) ?? []
 
   // Toast once when a polled run lands.
   const wasProcessing = useRef(false)
@@ -588,27 +571,8 @@ export function AnalyticsTab({ projectId }: AnalyticsTabProps) {
           <FeedbackBreakdown projectId={projectId} />
 
           {sentimentOverTime && sentimentOverTime.length >= 2 && (
-            <Section title="Stance by week" action={<StanceLegend />}>
-              <div className="rounded-xl border border-slate-200 bg-white px-3 pb-3 pt-5">
-                <div style={{ height: 200 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={sentimentOverTime} margin={{ top: 0, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
-                      <XAxis
-                        dataKey="week"
-                        tickFormatter={(week: string) => new Date(week).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-                        axisLine={{ stroke: '#e2e8f0' }}
-                        tickLine={false}
-                        tick={{ fill: '#94a3b8', fontSize: 11 }}
-                      />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 }} width={32} allowDecimals={false} />
-                      <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f8fafc' }} />
-                      <Bar dataKey="support" name="Support" stackId="stance" fill={STANCE_COLORS.support} />
-                      <Bar dataKey="neutral" name="Neutral" stackId="stance" fill={STANCE_COLORS.neutral} />
-                      <Bar dataKey="object" name="Object" stackId="stance" fill={STANCE_COLORS.object} radius={[2, 2, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+            <Section title="Stance by week">
+              <StanceByWeek weeks={sentimentOverTime} milestones={milestones} />
             </Section>
           )}
 

@@ -6,7 +6,7 @@ import { ArrowRight, Check } from 'lucide-react'
 import Reveal from './Reveal'
 import { FEATURES, type Feature } from './features'
 import ThemesChartDemo from './demos/ThemesChartDemo'
-import StakeholderMatrixDemo from './demos/StakeholderMatrixDemo'
+import BriefMeDemo from './demos/BriefMeDemo'
 import IssuesDashboardDemo from './demos/IssuesDashboardDemo'
 
 /**
@@ -19,7 +19,7 @@ import IssuesDashboardDemo from './demos/IssuesDashboardDemo'
 
 const DEMO: Record<Feature['slug'], ComponentType<{ progress?: MotionValue<number> }>> = {
   consultation: ThemesChartDemo,
-  stakeholders: StakeholderMatrixDemo,
+  stakeholders: BriefMeDemo,
   construction: IssuesDashboardDemo,
 }
 

@@ -39,7 +39,7 @@ export const FEATURES: Feature[] = [
     points: [
       'One stakeholder database, mapped by influence and interest',
       'Every email and reply logged against the contact',
-      'The record stays with the project when the team changes',
+      'An AI meeting brief before every conversation, ready as a PDF',
     ],
     cta: 'Explore stakeholder management',
   },

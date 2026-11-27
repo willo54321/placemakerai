@@ -2,6 +2,7 @@ import { Database, Mailbox, History, Users2, Megaphone } from 'lucide-react'
 import Reveal from './Reveal'
 import StakeholderMatrixDemo from './demos/StakeholderMatrixDemo'
 import StakeholderRecordDemo from './demos/StakeholderRecordDemo'
+import BriefMeDemo from './demos/BriefMeDemo'
 
 const POINTS = [
   {
@@ -87,6 +88,24 @@ export default function Stakeholders() {
                 Emails, calls, meetings and letters log against each stakeholder automatically — CC the project
                 address from your own inbox and the thread lands here, summarised. New colleagues see the whole
                 history at a glance, so nothing is lost when the team changes.
+              </p>
+            </Reveal>
+          </div>
+        </div>
+
+        <div style={{ marginTop: 'clamp(40px, 6vw, 68px)' }}>
+          <div className="mkt-feature">
+            <div className="mkt-feature__media">
+              <BriefMeDemo />
+            </div>
+            <Reveal delay={80}>
+              <h3 className="mkt-h3" style={{ fontSize: '1.6rem' }}>
+                Briefed before every meeting
+              </h3>
+              <p style={{ marginTop: 16, fontSize: '1.02rem' }}>
+                One click turns a stakeholder’s record into a meeting brief: what they’ve raised, what your team has
+                promised and whether it happened, and what’s still waiting for a reply. Every point links back to the
+                log entries it comes from, and the brief downloads as a branded PDF to take into the room.
               </p>
             </Reveal>
           </div>

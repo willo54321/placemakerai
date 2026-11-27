@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
 import {
+  normaliseAccountEmail,
+  accountEmailWhere,
   deriveEmailLocalPart,
   isValidEmailLocalPart,
   getSenderDomain,
@@ -123,5 +125,24 @@ describe('verifySvixSignature', () => {
     expect(
       verifySvixSignature({ secret, id: null, timestamp: null, signature: null, payload })
     ).toBe(false)
+  })
+})
+
+describe('account email matching', () => {
+  it('stores account emails lowercase and trimmed', () => {
+    expect(normaliseAccountEmail('  Jane.Smith@Council.GOV.uk ')).toBe('jane.smith@council.gov.uk')
+  })
+
+  it('matches case-insensitively so pre-existing mixed-case rows still resolve', () => {
+    // A row stored as "Jane.Smith@council.gov.uk" must be found whatever the
+    // user types, which a lowercased equality comparison would not do.
+    expect(accountEmailWhere('JANE.SMITH@council.gov.uk')).toEqual({
+      equals: 'JANE.SMITH@council.gov.uk',
+      mode: 'insensitive',
+    })
+  })
+
+  it('trims the lookup value without altering its casing', () => {
+    expect(accountEmailWhere('  Jane@x.com  ')).toEqual({ equals: 'Jane@x.com', mode: 'insensitive' })
   })
 })

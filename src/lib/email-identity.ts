@@ -6,6 +6,22 @@
  * the Settings form, and address construction in lib/email.ts.
  */
 
+/**
+ * Account emails are stored lowercase and matched case-insensitively: someone
+ * invited as "Jane.Smith@council.gov.uk" must be able to sign in — and reset
+ * their password — as "jane.smith@council.gov.uk". Rows created before this
+ * was enforced may hold any casing, so lookups compare case-insensitively
+ * rather than against a lowercased string, which would miss them.
+ */
+export function normaliseAccountEmail(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+/** Prisma `where` fragment matching an account email whatever its casing. */
+export function accountEmailWhere(value: string) {
+  return { equals: value.trim(), mode: 'insensitive' as const }
+}
+
 export const EMAIL_LOCAL_PART_MAX = 64
 
 // Lowercase letters, digits and hyphens; must start and end alphanumeric.

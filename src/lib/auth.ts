@@ -1,4 +1,5 @@
 import { NextAuthOptions, getServerSession } from 'next-auth'
+import { accountEmailWhere } from '@/lib/email-identity'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
 import { prisma } from './db'
@@ -61,8 +62,8 @@ export const authOptions: NextAuthOptions = {
           throw new Error('Too many login attempts. Please wait 15 minutes and try again.')
         }
 
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email },
+        const user = await prisma.user.findFirst({
+          where: { email: accountEmailWhere(credentials.email) },
         })
 
         if (!user || !user.password) {

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { accountEmailWhere } from '@/lib/email-identity'
 import { NextResponse } from 'next/server'
 import { rateLimitResponse } from '@/lib/rate-limit'
 import { sendSetPasswordEmail } from '@/lib/email'
@@ -21,8 +22,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid email is required' }, { status: 400 })
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email: email.trim().toLowerCase() },
+  const user = await prisma.user.findFirst({
+    where: { email: accountEmailWhere(email) },
     select: { id: true, email: true, name: true },
   })
 

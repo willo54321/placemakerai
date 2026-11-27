@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { accountEmailWhere, normaliseAccountEmail } from '@/lib/email-identity'
 import { logAudit } from '@/lib/audit'
 import { NextResponse } from 'next/server'
 import { getAuth } from '@/lib/auth'
@@ -85,8 +86,8 @@ export async function POST(request: Request) {
     }
 
     // Check if user already exists
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
+    const existingUser = await prisma.user.findFirst({
+      where: { email: accountEmailWhere(email) },
     })
 
     if (existingUser) {
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
     // Create the user
     const user = await prisma.user.create({
       data: {
-        email,
+        email: normaliseAccountEmail(email),
         name: name || null,
         password: password ? await bcrypt.hash(password, 10) : null,
         systemRole: systemRole || 'USER',

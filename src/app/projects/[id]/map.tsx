@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, X, Pentagon, Minus, Eye, EyeOff, Upload, Save, ChevronLeft, ChevronRight, Image, ZoomIn, Code, MessageCircle, Globe, Copy, Check, ThumbsUp, ThumbsDown, HelpCircle, ExternalLink, Clock, CheckCircle, XCircle, FileUp, Layers, MapPinned, Palette, Type, MapIcon, HardHat } from 'lucide-react'
+import { Plus, Trash2, X, Pentagon, Minus, Eye, EyeOff, Upload, Save, ChevronLeft, ChevronRight, Image, ZoomIn, Code, MessageCircle, Globe, Copy, Check, ThumbsUp, ThumbsDown, HelpCircle, ExternalLink, Clock, CheckCircle, XCircle, Layers, MapPinned, Palette, Type, MapIcon, HardHat } from 'lucide-react'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
@@ -23,7 +23,14 @@ const InteractiveMap = dynamic(
 // Import utilities from separate file to avoid SSR issues with Google Maps
 import { calculateDrawingMetrics } from '@/lib/map-utils'
 import type { ImageOverlay } from '@/components/InteractiveMap'
+import { uploadImage, MAX_UPLOAD_BYTES, formatBytes } from '@/lib/upload-file'
+import {
+  normaliseImportedGeojson, looksUnprojected, formatMb,
+  GEO_MAX_FILE_BYTES, GEO_MAX_PAYLOAD_BYTES,
+} from '@/lib/geo-import'
 import { MasterplanImportModal, type ImportedOverlay } from './MasterplanImportModal'
+// PlanToMapModal (AI plan reader) is intentionally not wired up: the reader
+// is unfinished, so its entry point is withheld. The code stays in the tree.
 import type { LayerStyle } from '@/lib/layer-style'
 
 interface MapMarker {
@@ -376,48 +383,68 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
   })
 
   // Handle shapefile/geojson import
-  const handleGeoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    setImportingFile(true)
+  /** Import one vector file as a shapes layer. */
+  const importGeoFile = async (file: File) => {
     setImportError(null)
 
+    // Fail fast: parsing is synchronous, so an unbounded file locks the tab
+    // rather than ever showing the spinner below.
+    if (file.size > GEO_MAX_FILE_BYTES) {
+      setImportError(
+        `${file.name} is ${formatMb(file.size)}. The maximum is ${formatMb(GEO_MAX_FILE_BYTES)} — ` +
+          `simplify the geometry or split it into separate layers.`
+      )
+      return
+    }
+
+    const fileName = file.name.toLowerCase()
+
+    setImportingFile(true)
+    // Let the spinner paint before the blocking parse begins.
+    await new Promise(requestAnimationFrame)
+
     try {
-      const fileName = file.name.toLowerCase()
-      let geojson: any
-
-      if (fileName.endsWith('.geojson') || fileName.endsWith('.json')) {
-        // Parse GeoJSON directly
-        const text = await file.text()
-        geojson = JSON.parse(text)
-      } else if (fileName.endsWith('.zip')) {
-        // Parse shapefile from zip - dynamic import to avoid SSR issues
+      let parsed: unknown
+      if (fileName.endsWith('.zip')) {
+        // Dynamic import to avoid SSR issues
         const shp = (await import('shpjs')).default
-        const arrayBuffer = await file.arrayBuffer()
-        geojson = await shp(arrayBuffer)
+        parsed = await shp(await file.arrayBuffer())
       } else {
-        throw new Error('Unsupported file format. Please upload .geojson, .json, or .zip (shapefile)')
-      }
-
-      // Ensure it's a valid GeoJSON
-      if (!geojson || !geojson.type) {
-        throw new Error('Invalid GeoJSON structure')
-      }
-
-      // Normalize to FeatureCollection
-      if (geojson.type === 'Feature') {
-        geojson = { type: 'FeatureCollection', features: [geojson] }
-      } else if (Array.isArray(geojson)) {
-        // shpjs can return array of FeatureCollections for multi-layer shapefiles
-        geojson = {
-          type: 'FeatureCollection',
-          features: geojson.flatMap((fc: any) => fc.features || [])
+        try {
+          parsed = JSON.parse(await file.text())
+        } catch {
+          throw new Error(`${file.name} is not valid JSON.`)
         }
       }
 
-      // Create the layer
+      const result = normaliseImportedGeojson(parsed)
+      if ('error' in result) throw new Error(result.error)
+      const geojson = result.geojson
+
+      // A projected file parses perfectly and then draws nowhere; say so here
+      // rather than leaving an apparently-successful but invisible layer.
+      if (looksUnprojected(geojson)) {
+        throw new Error(
+          `${file.name} has coordinates outside the range of longitude and latitude, ` +
+            `so it would not appear on the map. Re-export it as WGS84 (EPSG:4326).`
+        )
+      }
+
+      // The layer is sent as a JSON request body, which is capped at 4.5MB on
+      // Vercel — check here so this fails the same way everywhere, with
+      // something the user can act on, rather than as a bare 413 in production.
       const layerName = file.name.replace(/\.(geojson|json|zip|shp)$/i, '')
+      const payloadBytes = new Blob([
+        JSON.stringify({ name: layerName, type: 'boundary', geojson }),
+      ]).size
+      if (payloadBytes > GEO_MAX_PAYLOAD_BYTES) {
+        throw new Error(
+          `${file.name} is ${formatMb(payloadBytes)} of GeoJSON (${geojson.features.length.toLocaleString()} features), ` +
+            `over the ${formatMb(GEO_MAX_PAYLOAD_BYTES)} limit for a single layer. ` +
+            `Simplify the geometry or split it into separate layers.`
+        )
+      }
+
       // No style: the server picks one from the layer's content.
       await createGeoLayer.mutateAsync({
         name: layerName,
@@ -430,7 +457,6 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
       setImportError(err.message || 'Failed to import file')
     } finally {
       setImportingFile(false)
-      e.target.value = ''
     }
   }
 
@@ -560,67 +586,51 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
     }
   }
 
-  const handleOverlayUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files || files.length === 0) return
-
-    setOverlayError(null)
-
-    // Validate all files first. A PDF goes through the masterplan importer
-    // (one at a time); images upload directly as before.
-    const validFiles: File[] = []
-    let pdfFile: File | null = null
-    for (const file of Array.from(files)) {
-      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-        pdfFile ??= file
-        continue
+  /** Natural aspect ratio (w/h) of an image file, for its starting bounds. */
+  const imageAspect = (file: File): Promise<number> =>
+    new Promise(resolve => {
+      const url = URL.createObjectURL(file)
+      // document.createElement, not `new Image()`: Image is next/image here.
+      const img = document.createElement('img')
+      img.onload = () => {
+        URL.revokeObjectURL(url)
+        resolve(img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1)
       }
-      if (file.size > 50 * 1024 * 1024) {
-        setOverlayError(`${file.name} is too large. Maximum size is 50MB.`)
-        e.target.value = ''
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(1) }
+      img.src = url
+    })
+
+  /** Upload images and place each one as an overlay at its own aspect ratio. */
+  const uploadOverlayFiles = async (files: File[]) => {
+    setOverlayError(null)
+    const valid: File[] = []
+    for (const file of files) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setOverlayError(`${file.name} is ${formatBytes(file.size)}. Maximum size is ${formatBytes(MAX_UPLOAD_BYTES)}.`)
         return
       }
       if (!file.type.startsWith('image/')) {
         setOverlayError(`${file.name} is not an image file.`)
-        e.target.value = ''
         return
       }
-      validFiles.push(file)
+      valid.push(file)
     }
-
-    if (pdfFile) setMasterplanFile(pdfFile)
-    if (validFiles.length === 0) {
-      e.target.value = ''
-      return
-    }
+    if (valid.length === 0) return
 
     setIsUploading(true)
-
     try {
-      // Upload all files and create overlays
-      const newOverlays: ImageOverlay[] = []
       let lastTempId = ''
+      for (let i = 0; i < valid.length; i++) {
+        const file = valid[i]
 
-      for (let i = 0; i < validFiles.length; i++) {
-        const file = validFiles[i]
+        // Straight to Blob where it's configured, so a full-size plan image
+        // isn't bound by the serverless request body limit.
+        const imageUrl = await uploadImage(file, file.name)
 
-        // Upload to Vercel Blob
-        const formData = new FormData()
-        formData.append('file', file)
-
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        })
-
-        if (!uploadRes.ok) {
-          const errorData = await uploadRes.json()
-          throw new Error(errorData.error || `Upload failed for ${file.name}`)
-        }
-
-        const { url: imageUrl } = await uploadRes.json()
-
-        // Offset each overlay slightly so they don't stack exactly on top of each other
+        // Start at the image's own shape, over the imported boundary when
+        // there is one — a fixed square would distort every overlay on arrival.
+        const bounds = unplacedOverlayBounds(await imageAspect(file))
+        // Nudge each subsequent overlay so a multi-file drop doesn't stack exactly.
         const offset = i * 0.005
         const tempId = (Date.now() + i).toString()
         lastTempId = tempId
@@ -630,30 +640,74 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
           name: file.name.replace(/\.[^/.]+$/, ''),
           imageUrl,
           bounds: [
-            [mapCenter[0] - 0.01 + offset, mapCenter[1] - 0.01 + offset],
-            [mapCenter[0] + 0.01 + offset, mapCenter[1] + 0.01 + offset],
+            [bounds[0][0] + offset, bounds[0][1] + offset],
+            [bounds[1][0] + offset, bounds[1][1] + offset],
           ],
           opacity: 0.7,
           rotation: 0,
           visible: true,
         }
 
-        newOverlays.push(newOverlay)
-
-        // Save to database
+        // Show each overlay as it lands, so a failure part-way through a batch
+        // leaves the ones that did upload on the map instead of losing them.
+        setOverlays(prev => [...prev, newOverlay])
+        setSelectedOverlayId(tempId)
         createOverlay.mutate({ ...newOverlay, tempId } as any)
       }
-
-      // Add all overlays to local state at once
-      setOverlays(prev => [...prev, ...newOverlays])
-      // Select the last uploaded overlay
-      setSelectedOverlayId(lastTempId)
+      if (lastTempId) {
+        setSidebarMode('overlays')
+        setSelectedOverlayId(lastTempId)
+      }
     } catch (error) {
       setOverlayError(error instanceof Error ? error.message : 'Failed to upload images.')
     } finally {
       setIsUploading(false)
-      e.target.value = ''
     }
+  }
+
+  const isGeoFile = (file: File) => /\.(geojson|json|zip)$/i.test(file.name)
+
+  /**
+   * The single way anything gets onto the map. Routing is by what the file is,
+   * not by which button the admin found: vector data can only become a shapes
+   * layer, so it imports straight away, while a picture or a PDF could be
+   * either a backdrop to position or a plan to rebuild as layers — so that one
+   * question is asked once, here, rather than being a choice of upload control.
+   */
+  const handleMapFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    if (files.length === 0) return
+
+    setOverlayError(null)
+    setImportError(null)
+
+    const geo = files.filter(isGeoFile)
+    const visual = files.filter(f => !isGeoFile(f))
+
+    for (const file of geo) {
+      await importGeoFile(file)
+      setSidebarMode('layers')
+    }
+
+    if (visual.length === 0) return
+
+    const pdfs = visual.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name))
+    const images = visual.filter(f => !pdfs.includes(f))
+
+    // A PDF goes through the masterplan importer, which places it from its own
+    // coordinates where it has them and can split its drawing layers; plain
+    // images are backdrops to position by hand.
+    if (pdfs.length > 0) {
+      setMasterplanFile(pdfs[0])
+      if (pdfs.length > 1) {
+        setOverlayError(
+          `Importing ${pdfs[0].name}. PDFs are imported one at a time — ` +
+            `${pdfs.length - 1} other PDF${pdfs.length > 2 ? 's were' : ' was'} not imported.`
+        )
+      }
+    }
+    if (images.length > 0) await uploadOverlayFiles(images)
   }
 
   // Coalesce rapid overlay edits (continuous drag / slider) into a single
@@ -1009,7 +1063,7 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
               {/* Header with collapse button */}
               <div className={`flex items-center justify-between p-3 bg-brand-600 text-white ${sidebarCollapsed ? 'px-2' : ''}`}>
                 {!sidebarCollapsed && (
-                  <span className="font-semibold text-sm">Map Layers</span>
+                  <span className="font-semibold text-sm">Map content</span>
                 )}
                 <button
                   onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -1021,7 +1075,48 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
 
               {!sidebarCollapsed && (
                 <>
-                  {/* Tab switcher */}
+                  {/* One way in. Which kind of thing it becomes is decided
+                      from the file, not from which control the admin found. */}
+                  <div className="p-3 border-b border-gray-100">
+                    <label
+                      data-tour="overlay-upload"
+                      className={`flex items-center justify-center gap-2 p-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-brand-400 hover:bg-brand-50 transition-colors ${(isUploading || createOverlay.isPending || importingFile) ? 'opacity-50 pointer-events-none' : ''}`}
+                    >
+                      {isUploading || createOverlay.isPending || importingFile ? (
+                        <>
+                          <span className="animate-spin w-4 h-4 border-2 border-brand-500 border-t-transparent rounded-full" />
+                          <span className="text-sm text-gray-600">
+                            {importingFile ? 'Importing...' : isUploading ? 'Uploading...' : 'Saving...'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={18} className="text-gray-400" />
+                          <span className="text-sm text-gray-600">Add to map</span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf,.pdf,.geojson,.json,.zip"
+                        multiple
+                        onChange={handleMapFileUpload}
+                        className="hidden"
+                        disabled={isUploading || createOverlay.isPending || importingFile}
+                      />
+                    </label>
+                    <p className="text-xs text-gray-400 mt-2 text-center">
+                      Image, PDF, GeoJSON or shapefile (.zip)
+                    </p>
+
+                    {overlayError && (
+                      <p className="text-xs text-red-600 mt-2 text-center">{overlayError}</p>
+                    )}
+                    {importError && (
+                      <p className="text-xs text-red-600 mt-2 text-center">{importError}</p>
+                    )}
+                  </div>
+
+                  {/* What is already on the map, grouped by what it is */}
                   <div className="flex border-b border-gray-200">
                     <button
                       onClick={() => setSidebarMode('overlays')}
@@ -1045,39 +1140,13 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
                       }`}
                     >
                       <Layers size={16} />
-                      <span>Geo Data</span>
+                      <span>Shapes</span>
                       <span className="text-xs bg-gray-200 px-1.5 py-0.5 rounded">{geoLayers.length}</span>
                     </button>
                   </div>
 
-                  {/* Overlays Panel */}
                   {sidebarMode === 'overlays' && (
                     <>
-                      <div className="p-3 border-b border-gray-100">
-                        <label data-tour="overlay-upload" className={`flex items-center justify-center gap-2 p-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-brand-400 hover:bg-brand-50 transition-colors ${(isUploading || createOverlay.isPending) ? 'opacity-50 pointer-events-none' : ''}`}>
-                          {isUploading ? (
-                            <>
-                              <span className="animate-spin w-4 h-4 border-2 border-brand-500 border-t-transparent rounded-full" />
-                              <span className="text-sm text-gray-600">Uploading...</span>
-                            </>
-                          ) : createOverlay.isPending ? (
-                            <>
-                              <span className="animate-spin w-4 h-4 border-2 border-brand-500 border-t-transparent rounded-full" />
-                              <span className="text-sm text-gray-600">Saving...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Upload size={18} className="text-gray-400" />
-                              <span className="text-sm text-gray-600">Add image or masterplan PDF</span>
-                            </>
-                          )}
-                          <input type="file" accept="image/*,application/pdf,.pdf" multiple onChange={handleOverlayUpload} className="hidden" disabled={isUploading || createOverlay.isPending} />
-                        </label>
-                        {overlayError && (
-                          <p className="text-xs text-red-600 mt-2 text-center">{overlayError}</p>
-                        )}
-                      </div>
-
                       <div className="flex-1 overflow-y-auto p-3 space-y-2">
                         {overlays.length === 0 ? (
                           <div className="text-center py-8">
@@ -1205,43 +1274,14 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
                   {/* Geo Layers Panel */}
                   {sidebarMode === 'layers' && (
                     <>
-                      <div className="p-3 border-b border-gray-100">
-                        <label className={`flex items-center justify-center gap-2 p-3 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors ${importingFile ? 'opacity-50 pointer-events-none' : ''}`}>
-                          {importingFile ? (
-                            <>
-                              <span className="animate-spin w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full" />
-                              <span className="text-sm text-gray-600">Importing...</span>
-                            </>
-                          ) : (
-                            <>
-                              <FileUp size={18} className="text-gray-400" />
-                              <span className="text-sm text-gray-600">Import Shapefile/GeoJSON</span>
-                            </>
-                          )}
-                          <input
-                            type="file"
-                            accept=".geojson,.json,.zip"
-                            onChange={handleGeoFileUpload}
-                            className="hidden"
-                            disabled={importingFile}
-                          />
-                        </label>
-                        {importError && (
-                          <p className="text-xs text-red-600 mt-2 text-center">{importError}</p>
-                        )}
-                        <p className="text-xs text-gray-400 mt-2 text-center">
-                          Supports .geojson, .json, or .zip (shapefile)
-                        </p>
-                      </div>
-
                       <div className="flex-1 overflow-y-auto p-3 space-y-2">
                         {geoLayers.length === 0 ? (
                           <div className="text-center py-8">
                             <div className="w-12 h-12 mx-auto mb-3 rounded-full bg-gray-100 flex items-center justify-center">
                               <Layers size={24} className="text-gray-400" />
                             </div>
-                            <p className="text-sm text-gray-500">No geo layers yet</p>
-                            <p className="text-xs text-gray-400 mt-1">Import a shapefile or GeoJSON</p>
+                            <p className="text-sm text-gray-500">No shapes yet</p>
+                            <p className="text-xs text-gray-400 mt-1">Add a shapefile, GeoJSON or plan above</p>
                           </div>
                         ) : (
                           geoLayers.map(layer => {
@@ -1318,13 +1358,20 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
 
               {sidebarCollapsed && (
                 <div className="flex-1 flex flex-col items-center py-4 gap-3">
-                  <label className={`p-2 text-gray-400 hover:text-brand-600 hover:bg-brand-50 rounded cursor-pointer transition-colors ${isUploading ? 'opacity-50 pointer-events-none' : ''}`} title="Add Overlay (up to 50MB)">
-                    {isUploading ? <span className="animate-spin w-5 h-5 border-2 border-brand-500 border-t-transparent rounded-full inline-block" /> : <Upload size={20} />}
-                    <input type="file" accept="image/*,application/pdf,.pdf" multiple onChange={handleOverlayUpload} className="hidden" disabled={isUploading} />
-                  </label>
-                  <label className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded cursor-pointer transition-colors" title="Import Geo Data">
-                    <FileUp size={20} />
-                    <input type="file" accept=".geojson,.json,.zip" onChange={handleGeoFileUpload} className="hidden" />
+                  <label
+                    className={`p-2 text-gray-400 hover:text-brand-600 hover:bg-brand-50 rounded cursor-pointer transition-colors ${(isUploading || importingFile) ? 'opacity-50 pointer-events-none' : ''}`}
+                    title="Add to map — image, PDF, GeoJSON or shapefile"
+                    onClick={() => { if (!isUploading && !importingFile) setSidebarCollapsed(false) }}
+                  >
+                    {isUploading || importingFile ? <span className="animate-spin w-5 h-5 border-2 border-brand-500 border-t-transparent rounded-full inline-block" /> : <Upload size={20} />}
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf,.pdf,.geojson,.json,.zip"
+                      multiple
+                      onChange={handleMapFileUpload}
+                      className="hidden"
+                      disabled={isUploading || importingFile}
+                    />
                   </label>
                   <div className="w-full h-px bg-gray-200 my-1" />
                   {overlays.map(overlay => (
@@ -1420,7 +1467,6 @@ export function MapTab({ projectId, project }: { projectId: string; project: Pro
 // Separate Embed Settings Tab Component
 export function EmbedSettingsTab({ projectId, project }: { projectId: string; project: Project }) {
   const queryClient = useQueryClient()
-  const [copiedFeedback, setCopiedFeedback] = useState(false)
   const [toggling, setToggling] = useState<string | null>(null)
   const [notifyEmails, setNotifyEmails] = useState(project.issueNotifyEmails || '')
 
@@ -1451,22 +1497,6 @@ export function EmbedSettingsTab({ projectId, project }: { projectId: string; pr
     ? `${window.location.origin}/embed/${projectId}`
     : `/embed/${projectId}`
 
-  const feedbackEmbedCode = `<iframe
-  src="${feedbackEmbedUrl}"
-  title="${(project?.name || 'Consultation').replace(/"/g, '&quot;')} consultation map"
-  width="100%"
-  height="600"
-  loading="lazy"
-  allow="geolocation"
-  style="border: 1px solid #e5e7eb; border-radius: 8px;"
-></iframe>`
-
-  const copyFeedbackCode = () => {
-    navigator.clipboard.writeText(feedbackEmbedCode)
-    setCopiedFeedback(true)
-    setTimeout(() => setCopiedFeedback(false), 2000)
-  }
-
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-xl shadow-sm border p-6">
@@ -1482,23 +1512,15 @@ export function EmbedSettingsTab({ projectId, project }: { projectId: string; pr
               <p className="text-sm text-gray-500">
                 {project.embedEnabled
                   ? 'Anyone with the embed code can view and leave feedback'
-                  : 'Enable to allow public access to this map'}
+                  : 'Turn this on in the Embed tab to allow public access'}
               </p>
             </div>
           </div>
-          <button
-            onClick={() => toggleSetting.mutate({ key: 'embedEnabled', value: !project.embedEnabled })}
-            disabled={toggling === 'embedEnabled'}
-            className={`relative w-14 h-7 rounded-full transition-colors ${
-              project.embedEnabled ? 'bg-green-500' : 'bg-gray-300'
-            } ${toggling === 'embedEnabled' ? 'opacity-50' : ''}`}
-          >
-            <span
-              className={`absolute top-1 w-5 h-5 bg-white rounded-full shadow transition-transform ${
-                project.embedEnabled ? 'left-8' : 'left-1'
-              }`}
-            />
-          </button>
+          {/* Switched on in the Embed tab, alongside the codes it gates —
+              one switch, in the place the question gets asked. */}
+          <span className={`text-sm font-medium ${project.embedEnabled ? 'text-green-700' : 'text-gray-500'}`}>
+            {project.embedEnabled ? 'On' : 'Off'}
+          </span>
         </div>
 
         {project.embedEnabled && (
@@ -1750,35 +1772,12 @@ export function EmbedSettingsTab({ projectId, project }: { projectId: string; pr
 
             {/* Feedback Map Embed Code */}
             <div className="mt-6 pt-6 border-t">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Code size={18} className="text-gray-400" />
-                  <span className="font-medium text-sm text-gray-700">Feedback Map Embed</span>
-                </div>
-                <div className="flex gap-2">
-                  <a
-                    href={feedbackEmbedUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-sm text-brand-600 hover:text-brand-700"
-                  >
-                    <ExternalLink size={14} /> Preview
-                  </a>
-                  <button
-                    onClick={copyFeedbackCode}
-                    data-tour="embed-copy"
-                    className="flex items-center gap-1 text-sm text-brand-600 hover:text-brand-700"
-                  >
-                    {copiedFeedback ? <Check size={14} /> : <Copy size={14} />}
-                    {copiedFeedback ? 'Copied!' : 'Copy'}
-                  </button>
-                </div>
+              <div className="flex items-center gap-2 mb-2">
+                <Code size={18} className="text-gray-400" />
+                <span className="font-medium text-sm text-gray-700">Embed codes</span>
               </div>
-              <pre className="bg-gray-900 text-gray-100 text-sm p-4 rounded-lg overflow-x-auto">
-                <code>{feedbackEmbedCode}</code>
-              </pre>
-              <p className="text-sm text-gray-500 mt-3">
-                Embed the feedback map to collect public comments and feedback.
+              <p className="text-sm text-gray-500">
+                The code for the map and every other embeddable piece is in the Embed tab.
               </p>
             </div>
 

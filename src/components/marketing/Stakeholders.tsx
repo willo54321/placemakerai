@@ -105,7 +105,7 @@ export default function Stakeholders() {
               <p style={{ marginTop: 16, fontSize: '1.02rem' }}>
                 One click turns a stakeholder’s record into a meeting brief: what they’ve raised, what your team has
                 promised and whether it happened, and what’s still waiting for a reply. Every point links back to the
-                log entries it comes from, and the brief downloads as a branded PDF to take into the room.
+                log entries it comes from.
               </p>
             </Reveal>
           </div>

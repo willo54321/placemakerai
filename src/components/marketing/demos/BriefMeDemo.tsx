@@ -2,7 +2,7 @@
 
 import { useRef } from 'react'
 import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from 'framer-motion'
-import { Mail, FileDown, Copy, RefreshCw, X, Check, MapPin } from 'lucide-react'
+import { Mail, Copy, RefreshCw, X } from 'lucide-react'
 import DemoFrame from './DemoFrame'
 
 /**
@@ -10,7 +10,7 @@ import DemoFrame from './DemoFrame'
  * rebuilt as live DOM: the button is pressed, the log is read, and the meeting
  * brief fills in — what they've raised, what was promised and whether it
  * happened, what's still open — each point carrying the dates of the log
- * entries it comes from, then the branded PDF downloads.
+ * entries it comes from.
  */
 
 const fs = (min: number, vw: number, max: number) => `clamp(${min}px, ${vw}vw, ${max}px)`
@@ -75,9 +75,6 @@ export default function BriefMeDemo({ progress }: { progress?: MotionValue<numbe
   const panelIn = useTransform(p, [0.13, 0.19], [0, 1])
   const loading = useTransform(p, [0.13, 0.17, 0.27, 0.3], [0, 1, 1, 0])
   const overview = useTransform(p, [0.29, 0.36], [0, 1])
-  const pdfScale = useTransform(p, [0.88, 0.92, 0.96], [1, 1.12, 1])
-  const toast = useTransform(p, [0.92, 0.97], [0, 1])
-  const toastY = useTransform(p, [0.92, 0.97], [-6, 0])
 
 
   return (
@@ -109,30 +106,7 @@ export default function BriefMeDemo({ progress }: { progress?: MotionValue<numbe
               <div style={{ fontSize: fs(8, 0.95, 11.5), fontWeight: 700, color: '#0B2818' }}>Meeting brief</div>
               <div style={{ fontSize: fs(6.5, 0.72, 9), color: '#94a3b8' }}>From 5 log entries</div>
             </div>
-            <motion.span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: fs(7, 0.8, 10), fontWeight: 600, color: '#334155', borderRadius: 6, padding: '3px 6px', background: '#f8fafc', ...(reduced ? {} : { scale: pdfScale }) }}>
-              <FileDown size={12} /> PDF
-            </motion.span>
             <Copy size={12} color="#94a3b8" /><RefreshCw size={12} color="#94a3b8" /><X size={13} color="#94a3b8" />
-
-            {/* download popover from the PDF button, with a thumbnail of the branded PDF */}
-            <motion.div
-              style={{ position: 'absolute', top: 'calc(100% + 4px)', right: fs(9, 1.2, 13), display: 'flex', alignItems: 'center', gap: 9, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 9, padding: `${fs(5, 0.7, 8)} ${fs(7, 0.9, 11)} ${fs(5, 0.7, 8)} ${fs(5, 0.7, 8)}`, boxShadow: '0 12px 28px -12px rgba(11,40,24,0.35)', ...(reduced ? { opacity: 0 } : { opacity: toast, y: toastY }) }}
-            >
-              <span style={{ width: fs(20, 2.2, 26), aspectRatio: '1 / 1.3', borderRadius: 3, border: '1px solid #e2e8f0', background: '#fff', overflow: 'hidden', flex: 'none', display: 'flex', flexDirection: 'column' }}>
-                <span style={{ height: '30%', background: '#306339', display: 'flex', alignItems: 'center', paddingLeft: 2 }}>
-                  <MapPin size={6} color="#4ADE80" strokeWidth={3} />
-                </span>
-                <span style={{ padding: '2px 2px 0', display: 'grid', gap: 1.5 }}>
-                  {[90, 70, 80, 55].map(w => <span key={w} style={{ height: 1.5, width: `${w}%`, background: '#cbd5e1', borderRadius: 1 }} />)}
-                </span>
-              </span>
-              <span style={{ minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: fs(7, 0.8, 10), fontWeight: 600, color: '#0B2818', whiteSpace: 'nowrap' }}>Meeting brief – Cllr Margaret Doyle.pdf</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: fs(6.5, 0.72, 9), color: '#15803D', marginTop: 1 }}>
-                  <Check size={10} strokeWidth={3} /> Downloaded
-                </span>
-              </span>
-            </motion.div>
           </div>
 
           <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: `${fs(6, 0.9, 11)} ${fs(9, 1.2, 13)}`, overflow: 'hidden' }}>

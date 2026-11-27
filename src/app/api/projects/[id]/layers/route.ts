@@ -3,6 +3,13 @@ import { authorizeProject } from '@/lib/api-auth'
 import { NextResponse } from 'next/server'
 import { autoLayerStyle, DEFAULT_LAYER_STYLE } from '@/lib/layer-style'
 
+/**
+ * Upper bound on features in one layer. The client checks the serialised size
+ * before posting (lib/geo-import.ts); this is the backstop for anything that
+ * reaches the API another way.
+ */
+const MAX_LAYER_FEATURES = 20000
+
 // GET all geo layers for a project
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -47,6 +54,25 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
       { error: 'Invalid GeoJSON: must be FeatureCollection, Feature, or GeometryCollection' },
       { status: 400 }
     )
+  }
+
+  // Don't rely on the client's own ceiling: a layer this large is unusable on
+  // the map and would be re-served to every visitor through the embed API.
+  if (body.geojson.type === 'FeatureCollection') {
+    if (!Array.isArray(body.geojson.features)) {
+      return NextResponse.json(
+        { error: 'Invalid GeoJSON: FeatureCollection has no features array' },
+        { status: 400 }
+      )
+    }
+    if (body.geojson.features.length > MAX_LAYER_FEATURES) {
+      return NextResponse.json(
+        {
+          error: `Layer has ${body.geojson.features.length} features, over the limit of ${MAX_LAYER_FEATURES}. Simplify the geometry or split it into separate layers.`,
+        },
+        { status: 413 }
+      )
+    }
   }
 
   // Wrap single Feature in FeatureCollection if needed

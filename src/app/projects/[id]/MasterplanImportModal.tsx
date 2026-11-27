@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { uploadImage } from '@/lib/upload-file'
 import { X, MapPinned, AlertCircle } from 'lucide-react'
 import { ModalShell } from '@/components/ModalShell'
 import { Spinner } from '@/components/Spinner'
@@ -30,13 +31,8 @@ const MIN_LAYER_PIXELS = 60
 const LAYER_PIXELS = 2600
 
 async function upload(blob: Blob, name: string): Promise<string> {
-  const formData = new FormData()
   const ext = blob.type === 'image/webp' ? 'webp' : 'png'
-  formData.append('file', new File([blob], `${name}.${ext}`, { type: blob.type || 'image/png' }))
-  const res = await fetch('/api/upload', { method: 'POST', body: formData })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error || 'Upload failed')
-  return body.url
+  return uploadImage(blob, `${name}.${ext}`)
 }
 
 // Turns a masterplan PDF into map overlays. A georeferenced PDF (ArcGIS/QGIS

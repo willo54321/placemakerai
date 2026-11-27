@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { uploadImage, MAX_UPLOAD_BYTES, formatBytes } from '@/lib/upload-file'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import dynamic from 'next/dynamic'
@@ -283,18 +284,14 @@ export function ToursTab({ projectId, project }: { projectId: string; project: P
       toast.error('Please choose an image file')
       return
     }
-    if (file.size > 4 * 1024 * 1024) {
-      toast.error('Images must be 4MB or smaller')
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error(`Images must be ${formatBytes(MAX_UPLOAD_BYTES)} or smaller`)
       return
     }
     setUploading(true)
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const res = await fetch('/api/upload', { method: 'POST', body: formData })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'Upload failed')
-      setStopDraft(d => ({ ...d, imageUrl: data.url }))
+      const url = await uploadImage(file, file.name, 'tours')
+      setStopDraft(d => ({ ...d, imageUrl: url }))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Upload failed')
     } finally {

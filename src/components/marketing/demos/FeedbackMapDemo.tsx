@@ -10,8 +10,8 @@ import MapBase from './MapBase'
  * The interactive feedback map, rebuilt as live DOM over the real satellite base
  * (MapBase). The panel, category chips, toggles, pin shapes/glyphs and the
  * published-pin popup are the product's own. Scrolling fills the map: pins drop
- * in one by one (the panel's category counts tick up with them), a resident
- * draws an area, then a comment opens. In the hero the panel and buttons appear
+ * in one by one (the panel's category counts tick up with them), then a
+ * comment opens. In the hero the panel and buttons appear
  * on load and the map starts empty; page scroll then populates it. Elsewhere the
  * whole scene assembles off the frame's own scroll. Reduced-motion shows the
  * finished scene.
@@ -87,13 +87,10 @@ const PINS: { x: number; y: number; cat: CatId; at: number }[] = [
   { x: 68, y: 70, cat: 'comment', at: 0.9 },
   { x: 25, y: 92, cat: 'question', at: 1.0 },
 ]
-// A resident's drawn area on the open field east of the estate (map %).
-const AREA = 'M 76.9 57.9 L 85.2 46.1 L 89.9 53.7 L 88.6 70.4 L 81.3 73.8 L 76.5 70.4 Z'
-
 // Phases of the scene, as fractions of its progress.
-type Phases = { panel: [number, number]; pins: [number, number]; area: [number, number]; comment: [number, number] }
-const HERO: Phases = { panel: [0, 1], pins: [0.02, 0.7], area: [0.6, 0.8], comment: [0.82, 0.96] }
-const SCROLL: Phases = { panel: [0, 0.16], pins: [0.18, 0.58], area: [0.52, 0.66], comment: [0.64, 0.78] }
+type Phases = { panel: [number, number]; pins: [number, number]; comment: [number, number] }
+const HERO: Phases = { panel: [0, 1], pins: [0.02, 0.78], comment: [0.8, 0.95] }
+const SCROLL: Phases = { panel: [0, 0.16], pins: [0.18, 0.6], comment: [0.64, 0.78] }
 const landAt = (ph: Phases, at: number) => ph.pins[0] + at * (ph.pins[1] - ph.pins[0])
 
 function Pin({ p, x, y, cat, at, reduced }: { p: MotionValue<number>; x: number; y: number; cat: CatId; at: number; reduced: boolean }) {
@@ -167,9 +164,6 @@ export default function FeedbackMapDemo({ trigger = 'scroll' }: { trigger?: 'scr
   const panelO = useTransform(chrome, ph.panel, [0, 1])
   const btnX = useTransform(chrome, ph.panel, [20, 0])
   const btnO = useTransform(chrome, ph.panel, [0, 1])
-  const areaLen = useTransform(p, ph.area, [0, 1])
-  const areaFill = useTransform(p, [ph.area[1] - 0.04, ph.area[1] + 0.02], [0, 0.22])
-  const areaO = useTransform(p, [ph.area[0] - 0.01, ph.area[0] + 0.01], [0, 1])
   const commentO = useTransform(p, ph.comment, [0, 1])
   const commentY = useTransform(p, ph.comment, [8, 0])
   const commentS = useTransform(p, ph.comment, [0.94, 1])
@@ -235,19 +229,6 @@ export default function FeedbackMapDemo({ trigger = 'scroll' }: { trigger?: 'scr
           <Pentagon size={13} strokeWidth={2.2} /> Draw Area
         </span>
       </motion.div>
-
-      {/* a resident's drawn area — product area styling (category colour, light fill) */}
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} aria-hidden>
-        <motion.path
-          d={AREA}
-          stroke={CATS.comment.color}
-          strokeWidth={2.5}
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-          fill={CATS.comment.color}
-          style={reduced ? { fillOpacity: 0.22 } : { pathLength: areaLen, fillOpacity: areaFill, opacity: areaO }}
-        />
-      </svg>
 
       {/* pins */}
       {PINS.map((pin, i) => (

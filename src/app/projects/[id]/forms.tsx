@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, X, Eye, Copy, FileText, Check, GripVertical, List, ScanLine } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
-import { usePermissions } from '@/hooks/usePermissions'
+import { useProjectPermissions } from '@/hooks/usePermissions'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CHOICE_TYPES, FIELD_TYPES } from '@/lib/form-fields'
@@ -41,6 +41,7 @@ export function FormsTab({
   focusResponse,
   onFocusHandled,
   guideModalOpen,
+  isAdmin,
 }: {
   projectId: string
   forms: FeedbackForm[]
@@ -48,9 +49,11 @@ export function FormsTab({
   onFocusHandled?: () => void
   /** Driven by guide walkthroughs: open/close the Create Form modal */
   guideModalOpen?: boolean | null
+  /** Project ADMIN (or super admin) — the API accepts form writes from both. */
+  isAdmin?: boolean
 }) {
   const queryClient = useQueryClient()
-  const { canManageForms } = usePermissions()
+  const { canManageForms } = useProjectPermissions(undefined, isAdmin)
   const [showForm, setShowForm] = useState(false)
   const [formName, setFormName] = useState('')
   const [fields, setFields] = useState<any[]>([])

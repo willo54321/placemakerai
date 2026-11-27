@@ -17,12 +17,14 @@ export function FormsTabWrapper({
   focusResponse,
   onFocusHandled,
   guideModalOpen,
+  isAdmin,
 }: {
   projectId: string
   project: Project
   focusResponse?: { formId: string; responseId: string } | null
   onFocusHandled?: () => void
   guideModalOpen?: boolean | null
+  isAdmin?: boolean
 }) {
   const [copiedApi, setCopiedApi] = useState(false)
 
@@ -114,6 +116,7 @@ export function FormsTabWrapper({
         focusResponse={focusResponse}
         onFocusHandled={onFocusHandled}
         guideModalOpen={guideModalOpen}
+        isAdmin={isAdmin}
       />
     </div>
   )

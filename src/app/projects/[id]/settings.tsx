@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { Save, Trash2, AlertTriangle, FileUp, FileText } from 'lucide-react'
 import { toast } from 'sonner'
-import { usePermissions } from '@/hooks/usePermissions'
+import { usePermissions, useProjectPermissions } from '@/hooks/usePermissions'
 
 interface Project {
   id: string
@@ -29,12 +29,16 @@ interface Project {
 interface SettingsTabProps {
   projectId: string
   project: Project
+  /** Project ADMIN (or super admin) — the API accepts settings writes from both. */
+  isAdmin?: boolean
 }
 
-export function SettingsTab({ projectId, project }: SettingsTabProps) {
+export function SettingsTab({ projectId, project, isAdmin }: SettingsTabProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { canDeleteProject, canEdit } = usePermissions()
+  // Deleting a project stays super-admin-only; editing it follows the project role.
+  const { canDeleteProject } = usePermissions()
+  const { canEditProject: canEdit } = useProjectPermissions(undefined, isAdmin)
 
   const [name, setName] = useState(project.name)
   const [description, setDescription] = useState(project.description || '')

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { isAcceptingSubmissions, closedMessage } from '@/lib/project-status'
 import { NextResponse } from 'next/server'
 import { rateLimitResponse } from '@/lib/rate-limit'
 import { recordMailingConsent } from '@/lib/subscribers'
@@ -22,12 +23,18 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
       embedEnabled: true,
       issuesEnabled: true,
       issueNotifyEmails: true,
+      status: true,
       name: true
     }
   })
 
   if (!project) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+  }
+
+  // A consultation the public is told has ended must not keep collecting.
+  if (!isAcceptingSubmissions(project.status)) {
+    return NextResponse.json({ error: closedMessage(project.status) }, { status: 403 })
   }
 
   if (!project.embedEnabled) {

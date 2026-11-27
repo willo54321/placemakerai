@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { isAcceptingSubmissions, closedMessage } from '@/lib/project-status'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { rateLimitResponse } from '@/lib/rate-limit'
@@ -69,13 +70,21 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
   // Check project exists and embedding is enabled
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, embedEnabled: true, name: true },
+    select: { id: true, embedEnabled: true, status: true, name: true },
   })
 
   if (!project) {
     return NextResponse.json(
       { error: 'Project not found' },
       { status: 404, headers: corsHeaders }
+    )
+  }
+
+  // Closed means closed on the client's own site too, not just our embeds.
+  if (!isAcceptingSubmissions(project.status)) {
+    return NextResponse.json(
+      { error: closedMessage(project.status) },
+      { status: 403, headers: corsHeaders }
     )
   }
 

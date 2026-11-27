@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { isAcceptingSubmissions, closedMessage } from '@/lib/project-status'
 import { NextResponse } from 'next/server'
 import { rateLimitResponse } from '@/lib/rate-limit'
 import { recordMailingConsent } from '@/lib/subscribers'
@@ -56,13 +57,20 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
       fields: true,
       active: true,
       Project: {
-        select: { embedEnabled: true },
+        select: { embedEnabled: true, status: true },
       },
     },
   })
 
   if (!form) {
     return NextResponse.json({ error: 'Form not found' }, { status: 404, headers: corsHeaders })
+  }
+
+  if (!isAcceptingSubmissions(form.Project?.status)) {
+    return NextResponse.json(
+      { error: closedMessage(form.Project?.status) },
+      { status: 403, headers: corsHeaders }
+    )
   }
 
   if (!form.active || !form.Project?.embedEnabled) {

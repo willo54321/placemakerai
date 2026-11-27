@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { readMapAreas } from '@/lib/map-areas'
 import { plotZone } from '@/lib/plot-zones'
+import { isAcceptingSubmissions, closedMessage } from '@/lib/project-status'
 
 // Public API - no auth required
 // Returns project data for embedding (if embedEnabled)
@@ -58,6 +59,10 @@ export async function GET(request: Request, props0: { params: Promise<{ id: stri
     mapZoom: project.mapZoom,
     allowPins: project.allowPins,
     allowDrawing: project.allowDrawing,
+    // Lets the embed say the consultation has ended rather than letting
+    // someone write a comment the submit endpoint will then refuse.
+    closed: !isAcceptingSubmissions(project.status),
+    closedMessage: isAcceptingSubmissions(project.status) ? null : closedMessage(project.status),
     issuesEnabled: project.issuesEnabled,
     mode,
     // Styling customization

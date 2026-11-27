@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { readMapAreas } from '@/lib/map-areas'
-import { isTourStopIcon } from '@/lib/tour-icons'
+import { plotZone } from '@/lib/plot-zones'
 
 // Public API - no auth required
 // Returns project data for embedding (if embedEnabled)
@@ -110,34 +110,6 @@ export async function GET(request: Request, props0: { params: Promise<{ id: stri
           icon: s.icon
         }))
       })),
-    zones: project.geoLayers.map(l => {
-      const gj = l.geojson as any
-      const features: any[] = gj?.type === 'FeatureCollection' ? (gj.features ?? []) : gj?.type === 'Feature' ? [gj] : []
-      const feature = features[0]
-      const props = feature?.properties || {}
-      const style = (l.style as any) || {}
-      const firstType = features.find(f => f?.geometry)?.geometry?.type
-      return {
-        id: l.id,
-        name: l.name,
-        status: props.status || '',
-        blurb: props.blurb || '',
-        color: style.fillColor || style.strokeColor || '#0E7C86',
-        // Outline / line colour when the plan draws it differently from the fill
-        // (e.g. a green site boundary with a red edge).
-        strokeColor: style.strokeColor || null,
-        geometry: feature?.geometry ?? null,
-        // Every feature's geometry, so a layer can be a set of parcels, a
-        // network of hedgerows or a handful of points rather than one polygon.
-        geometries: features.map(f => f?.geometry).filter(Boolean),
-        fillOpacity: typeof style.fillOpacity === 'number' ? style.fillOpacity : null,
-        strokeWidth: typeof style.strokeWidth === 'number' ? style.strokeWidth : null,
-        lineStyle: style.lineStyle === 'dashed' || style.lineStyle === 'dotted' ? style.lineStyle : 'solid',
-        kind: firstType === 'Point' || firstType === 'MultiPoint' ? 'point'
-          : firstType === 'LineString' || firstType === 'MultiLineString' ? 'line' : 'polygon',
-        // Glyph from the shared marker set: points draw as pins, lines carry badges.
-        icon: isTourStopIcon(style.icon) ? style.icon : null,
-      }
-    })
+    zones: project.geoLayers.map(plotZone)
   })
 }

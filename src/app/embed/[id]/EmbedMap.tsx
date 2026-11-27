@@ -1,12 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle, type MouseEvent as ReactMouseEvent } from 'react'
 import { GoogleMap, useJsApiLoader, MarkerF, OverlayView, PolygonF, PolylineF, DrawingManagerF } from '@react-google-maps/api'
 import { ThumbsUp, ThumbsDown, Lightbulb, MessageCircle, X, AlertTriangle } from 'lucide-react'
 import { RotatableOverlay } from '@/components/RotatableOverlay'
 import { OverlayStack, footprintKey } from '@/components/OverlayStack'
 import { startFlyTo } from '@/lib/fly-to'
-import { getPinIcon, createPendingPinIcon, getCategoryColor, tourStopPinUrl, planLayerIcon } from '@/lib/map-pin-icons'
+import { getPinIcon, createPendingPinIcon, getCategoryColor, tourStopPinUrl, planLayerIcon, planImageIcon, planImageIconPx } from '@/lib/map-pin-icons'
 import { TOUR_STOP_ICON_PATHS } from '@/lib/tour-icons'
 
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''
@@ -60,6 +60,9 @@ interface Zone {
   kind?: 'polygon' | 'line' | 'point'
   /** Shared marker glyph id (TOUR_STOP_ICON_PATHS). */
   icon?: string | null
+  /** The layer's own symbol from the plan it was recreated from; drawn in place of a pin. */
+  iconImage?: string | null
+  iconScale?: number | null
 }
 
 interface HighlightGeometry {
@@ -103,6 +106,9 @@ interface EmbedMapProps {
   primaryColor?: string
   // Issue-reporter embed: changes popup copy only (icons key off category ids)
   issuesMode?: boolean
+  // For a map set in a page that scrolls, rather than an iframe of its own:
+  // the wheel scrolls the page, and zooms the map only with Ctrl/⌘ held.
+  pageScrolls?: boolean
 }
 
 const CATEGORY_CONFIG: Record<string, { color: string; bg: string; icon: any; label: string }> = {
@@ -191,7 +197,8 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
   onTourStopClick,
   hideStreetLabels = false,
   primaryColor,
-  issuesMode = false
+  issuesMode = false,
+  pageScrolls = false
 }, ref) {
   const { isLoaded, loadError } = useJsApiLoader({
     id: 'google-map-script-embed',
@@ -202,11 +209,47 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
 
   const [map, setMap] = useState<google.maps.Map | null>(null)
   const [selectedPin, setSelectedPin] = useState<string | null>(null)
-  const [selectedZone, setSelectedZone] = useState<string | null>(null)
+  // The popup opens where the layer was clicked (a layer can be 30 markers), lifted clear of the marker.
+  const [selectedZone, setSelectedZone] = useState<{ id: string; position: { lat: number; lng: number }; lift: number } | null>(null)
+  const [hoveredZone, setHoveredZone] = useState<string | null>(null)
+  // Size of the plan's own symbols, which follows the zoom (state changes only when the size does).
+  const [planIconPx, setPlanIconPx] = useState(() => planImageIconPx(zoom, zoom))
+  const hasPlanSymbols = zones.some(z => z.iconImage)
   const [closingPin, setClosingPin] = useState<string | null>(null)
   const [hoveredPin, setHoveredPin] = useState<string | null>(null)
   const [showFullComment, setShowFullComment] = useState(false)
   const drawingManagerRef = useRef<google.maps.drawing.DrawingManager | null>(null)
+
+  // Hover explainer for plan layers: one card that follows the cursor. Its
+  // position is written straight to the DOM so moving the mouse never re-renders the map.
+  const mapWrapRef = useRef<HTMLDivElement | null>(null)
+  const hoverCardRef = useRef<HTMLDivElement | null>(null)
+  const pointerRef = useRef({ x: 0, y: 0 })
+  const hoverOutTimer = useRef<number | null>(null)
+  // A tap would leave the card stuck open; touch screens get the popup on tap instead.
+  const canHover = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches, [])
+  const placeHoverCard = useCallback(() => {
+    const card = hoverCardRef.current, wrap = mapWrapRef.current
+    if (!card || !wrap) return
+    const { x, y } = pointerRef.current
+    // Beside the cursor, flipped where it would run off the map.
+    const left = x + 18 + card.offsetWidth > wrap.clientWidth ? Math.max(8, x - 18 - card.offsetWidth) : x + 18
+    const top = Math.max(8, Math.min(y + 18, wrap.clientHeight - card.offsetHeight - 8))
+    card.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
+  }, [])
+  useLayoutEffect(placeHoverCard)
+  const trackPointer = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    pointerRef.current = { x: e.clientX - box.left, y: e.clientY - box.top }
+    placeHoverCard()
+  }, [placeHoverCard])
+  const hoverZone = useCallback((id: string | null) => {
+    if (hoverOutTimer.current) { window.clearTimeout(hoverOutTimer.current); hoverOutTimer.current = null }
+    if (id) setHoveredZone(id)
+    // Moving from an area onto its own marker leaves one and enters the other; wait a beat so the card doesn't blink.
+    else hoverOutTimer.current = window.setTimeout(() => setHoveredZone(null), 80)
+  }, [])
+  useEffect(() => () => { if (hoverOutTimer.current) window.clearTimeout(hoverOutTimer.current) }, [])
 
   // Expose map instance via ref
   useImperativeHandle(ref, () => ({
@@ -238,6 +281,21 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
     }
   }, [map])
 
+  // A layer popup floats above the point it was opened from, so near an edge
+  // it would be cut off: nudge the map just far enough to show all of it.
+  const zonePopupRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!selectedZone || !map) return
+    const timer = window.setTimeout(() => {
+      const popup = zonePopupRef.current?.getBoundingClientRect(), wrap = mapWrapRef.current?.getBoundingClientRect()
+      if (!popup || !wrap) return
+      const dx = popup.left < wrap.left + 12 ? popup.left - wrap.left - 12 : popup.right > wrap.right - 12 ? popup.right - wrap.right + 12 : 0
+      const dy = popup.top < wrap.top + 12 ? popup.top - wrap.top - 12 : 0
+      if (dx || dy) map.panBy(dx, dy)
+    }, 60)
+    return () => window.clearTimeout(timer)
+  }, [selectedZone, map])
+
   const overlayRefs = useRef<Map<string, RotatableOverlay>>(new Map())
 
   const mapCenter = useMemo(() => ({ lat: center[0], lng: center[1] }), [center[0], center[1]])
@@ -247,6 +305,7 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
       onMapClick(e.latLng.lat(), e.latLng.lng())
     }
     closePopup()
+    setSelectedZone(null)
   }, [drawMode, onMapClick, closePopup])
 
   // Handle polygon complete
@@ -433,7 +492,7 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
     rotateControl: false,
     panControl: false,
     tilt: 0,
-    gestureHandling: 'greedy',
+    gestureHandling: pageScrolls ? 'cooperative' : 'greedy',
     disableDefaultUI: true,
     draggable: true,
     scrollwheel: true,
@@ -445,7 +504,7 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
     // the in-between levels so the animation is actually smooth.
     isFractionalZoomEnabled: true,
     styles: hideStreetLabels ? hideLabelsStyles : undefined
-  }), [hideStreetLabels])
+  }), [hideStreetLabels, pageScrolls])
 
   // Drawing manager options - always available
   const drawingManagerOptions = useMemo(() => ({
@@ -551,6 +610,7 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
         /* Note: .gm-bundled-control / [class*="gm-control"] / bare .gmnoprint
            must NOT be hidden — that's the zoom control (accessibility). */
       `}</style>
+      <div ref={mapWrapRef} className="relative h-full w-full" onMouseMoveCapture={trackPointer} onMouseLeave={() => hoverZone(null)}>
       <GoogleMap
         mapContainerStyle={{
           height: '100%',
@@ -563,6 +623,7 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
         onClick={handleMapClick}
         onLoad={onLoad}
         onUnmount={onUnmount}
+        onZoomChanged={hasPlanSymbols && map ? () => setPlanIconPx(planImageIconPx(map.getZoom() ?? zoom, zoom)) : undefined}
       >
         {/* Drawing Manager for polygons */}
         <DrawingManagerF
@@ -636,15 +697,24 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
 
         {/* Plot zones — client-drawn boundaries and plan layers, underneath feedback */}
         {zones.flatMap(zone => {
-          const isSelected = selectedZone === zone.id
+          const isSelected = selectedZone?.id === zone.id
           const geoms = (zone.geometries && zone.geometries.length > 0 ? zone.geometries : zone.geometry ? [zone.geometry] : []) as any[]
           const baseFill = zone.fillOpacity ?? 0.16
           const fillOpacity = isSelected ? Math.min(1, baseFill + 0.12) : baseFill
           const strokeWeight = (zone.strokeWidth ?? 2) + (isSelected ? 1 : 0)
-          const select = () => { setSelectedPin(null); setSelectedZone(zone.id) }
+          const select = (position: { lat: number; lng: number }, lift = 0) => { setSelectedPin(null); setSelectedZone({ id: zone.id, position, lift }) }
+          const selectAt = (e: google.maps.MapMouseEvent) => { if (e.latLng) select({ lat: e.latLng.lat(), lng: e.latLng.lng() }) }
+          // Markers and lines always say what they are; an area only when it has something
+          // to explain, so a site boundary doesn't trail a label across the whole map.
+          const hover = canHover ? { onMouseOver: () => hoverZone(zone.id), onMouseOut: () => hoverZone(null) } : {}
+          const areaHover = zone.blurb ? hover : {}
           const toPath = (ring: number[][]) => ring.map(([lng, lat]) => ({ lat, lng }))
           const stroke = zone.strokeColor || zone.color
           const glyph = zone.icon ? TOUR_STOP_ICON_PATHS[zone.icon] : undefined
+          const symbol = zone.iconImage || null
+          const symbolPx = planIconPx * (zone.iconScale ?? 1)
+          // A plan that draws its symbols along a line has already said where they go.
+          const ownMarkers = geoms.some(g => g.type === 'Point')
           // Dashed / dotted lines: Google draws the stroke invisible and repeats a symbol along it.
           const lineOptions = zone.lineStyle && zone.lineStyle !== 'solid'
             ? {
@@ -655,6 +725,8 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
                     : { path: 'M 0,-1 0,1', strokeColor: stroke, strokeOpacity: 1, strokeWeight, scale: 3 },
                   offset: '0', repeat: zone.lineStyle === 'dotted' ? `${strokeWeight * 4}px` : '12px',
                 }],
+                // The invisible stroke is what the mouse hits; keep it wide enough to find.
+                strokeWeight: 12,
               }
             : { strokeColor: stroke, strokeOpacity: 1, strokeWeight }
           return geoms.flatMap((geom, gi) => {
@@ -666,7 +738,8 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
                   key={`${key}-${pi}`}
                   paths={rings.map(toPath)}
                   options={{ fillColor: zone.color, fillOpacity, strokeColor: stroke, strokeWeight, strokeOpacity: 1, clickable: true, zIndex: 0 }}
-                  onClick={select}
+                  onClick={selectAt}
+                  {...areaHover}
                 />
               ))
             }
@@ -674,13 +747,20 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
               const lines: number[][][] = geom.type === 'LineString' ? [geom.coordinates] : geom.coordinates
               return lines.flatMap((line, li) => {
                 const polyline = (
-                  <PolylineF key={`${key}-${li}`} path={toPath(line)} options={{ ...lineOptions, clickable: true, zIndex: 1 }} onClick={select} />
+                  <PolylineF key={`${key}-${li}`} path={toPath(line)} options={{ ...lineOptions, clickable: true, zIndex: 1 }} onClick={selectAt} {...hover} />
                 )
-                // A glyph badge mid-way along each substantial stretch says what the line is.
-                const mid = glyph ? lineMidpoint(line, BADGE_MIN_LINE_M) : null
+                // A badge mid-way along each substantial stretch says what the line is.
+                const mid = (symbol ? !ownMarkers : glyph) ? lineMidpoint(line, BADGE_MIN_LINE_M) : null
                 return mid
                   ? [polyline, (
-                      <MarkerF key={`${key}-${li}-badge`} position={mid} icon={planLayerIcon('badge', stroke, glyph!, isSelected)} onClick={select} zIndex={3} />
+                      <MarkerF
+                        key={`${key}-${li}-badge`}
+                        position={mid}
+                        icon={symbol ? planImageIcon(symbol, symbolPx * 0.8, isSelected) : planLayerIcon('badge', stroke, glyph!, isSelected)}
+                        onClick={() => select(mid, 14)}
+                        {...hover}
+                        zIndex={3}
+                      />
                     )]
                   : [polyline]
               })
@@ -691,11 +771,14 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
                 <MarkerF
                   key={key}
                   position={{ lat, lng }}
-                  icon={glyph
+                  icon={symbol
+                    ? planImageIcon(symbol, symbolPx, isSelected)
+                    : glyph
                     ? planLayerIcon('point', zone.color, glyph, isSelected)
                     : { path: google.maps.SymbolPath.CIRCLE, scale: isSelected ? 9 : 7, fillColor: zone.color, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 }}
-                  onClick={select}
-                  zIndex={glyph ? 4 : 2}
+                  onClick={() => select({ lat, lng }, symbol ? symbolPx / 2 : glyph ? 50 : 10)}
+                  {...hover}
+                  zIndex={symbol || glyph ? 4 : 2}
                 />
               )]
             }
@@ -797,24 +880,23 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
 
         {/* Selected Zone Popup */}
         {selectedZone && (() => {
-          const zone = zones.find(z => z.id === selectedZone)
-          const first = (zone?.geometries?.[0] ?? zone?.geometry) as any
-          if (!zone || !first) return null
-          const position = first.type === 'Point'
-            ? { lat: first.coordinates[1], lng: first.coordinates[0] }
-            : first.type === 'MultiPolygon' ? getShapeCentroid({ type: 'Polygon', coordinates: first.coordinates[0] } as GeoJSONGeometry)
-            : first.type === 'MultiLineString' ? getShapeCentroid({ type: 'LineString', coordinates: first.coordinates[0] } as GeoJSONGeometry)
-            : getShapeCentroid(first as GeoJSONGeometry)
+          const zone = zones.find(z => z.id === selectedZone.id)
+          if (!zone) return null
           return (
-            <OverlayView position={position} mapPaneName={OverlayView.FLOAT_PANE}>
-              <div style={{ transform: 'translate(-50%, -100%)' }} className="mb-2">
-                <div className="bg-white rounded-xl shadow-xl border border-slate-200 p-4 w-64">
+            <OverlayView position={selectedZone.position} mapPaneName={OverlayView.FLOAT_PANE}>
+              {/* The overlay's own box is 0×0, so the width has to sit on the element that is shifted by half of it. */}
+              <div ref={zonePopupRef} className="w-64" style={{ transform: `translate(-50%, calc(-100% - ${Math.round(selectedZone.lift) + 8}px))` }}>
+                <div className="bg-white rounded-xl shadow-xl border border-slate-200 p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900 leading-tight">{zone.name}</h3>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {zone.iconImage && <img src={zone.iconImage} alt="" className="w-8 h-8 shrink-0" />}
+                      <h3 className="font-semibold text-slate-900 leading-tight">{zone.name}</h3>
+                    </div>
                     <button onClick={() => setSelectedZone(null)} className="text-slate-400 hover:text-slate-600 text-lg leading-none" aria-label="Close">×</button>
                   </div>
                   {zone.status && <div className="mt-1 text-xs font-medium" style={{ color: zone.color }}>{zone.status}</div>}
-                  {zone.blurb && <p className="mt-2 text-sm text-slate-600 leading-relaxed">{zone.blurb}</p>}
+                  {zone.blurb && <p className="mt-2 text-sm text-slate-600 leading-relaxed whitespace-pre-line">{zone.blurb}</p>}
                 </div>
               </div>
             </OverlayView>
@@ -980,6 +1062,23 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
           )
         })()}
       </GoogleMap>
+
+      {/* Plan layer under the cursor: what it is, and its explainer */}
+      {(() => {
+        const zone = hoveredZone && hoveredZone !== selectedZone?.id && !drawMode && !isAddingPin ? zones.find(z => z.id === hoveredZone) : null
+        if (!zone) return null
+        return (
+          <div ref={hoverCardRef} role="tooltip" className="pointer-events-none absolute left-0 top-0 z-10 max-w-[18rem] rounded-xl bg-white shadow-xl border border-slate-200 px-3.5 py-3">
+            <div className="flex items-center gap-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {zone.iconImage && <img src={zone.iconImage} alt="" className="w-8 h-8 shrink-0" />}
+              <div className="font-semibold text-slate-900 leading-tight">{zone.name}</div>
+            </div>
+            {zone.blurb && <p className="mt-2 text-sm text-slate-600 leading-relaxed whitespace-pre-line">{zone.blurb}</p>}
+          </div>
+        )
+      })()}
+      </div>
     </>
   )
 })

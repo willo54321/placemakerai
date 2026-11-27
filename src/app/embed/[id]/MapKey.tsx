@@ -17,12 +17,17 @@ export interface MapKeyLayer {
   lineStyle?: 'solid' | 'dashed' | 'dotted'
   /** Shared marker glyph id (TOUR_STOP_ICON_PATHS). */
   icon?: string | null
+  /** The layer's own symbol from the plan; shown in place of a generated swatch. */
+  iconImage?: string | null
 }
 
 /** The layer as it appears on the map: its pin, a stretch of its line (with badge), or an area. */
 function Swatch({ layer }: { layer: MapKeyLayer }) {
   const color = layer.color ?? '#94a3b8'
   const glyph = layer.icon ? TOUR_STOP_ICON_PATHS[layer.icon] : undefined
+  // eslint-disable-next-line @next/next/no-img-element
+  const symbol = layer.iconImage ? <img src={layer.iconImage} alt="" className="relative w-6 h-6" /> : null
+  if (symbol && layer.kind !== 'line') return symbol
   if (layer.kind === 'point') {
     return glyph
       // eslint-disable-next-line @next/next/no-img-element
@@ -41,7 +46,7 @@ function Swatch({ layer }: { layer: MapKeyLayer }) {
           />
         </svg>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {glyph && <img src={planBadgeUrl(stroke, glyph)} alt="" className="relative w-5 h-5" />}
+        {symbol ?? (glyph && <img src={planBadgeUrl(stroke, glyph)} alt="" className="relative w-5 h-5" />)}
       </span>
     )
   }

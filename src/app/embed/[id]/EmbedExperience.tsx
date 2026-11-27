@@ -82,6 +82,8 @@ interface Zone {
   lineStyle?: 'solid' | 'dashed' | 'dotted'
   kind?: 'polygon' | 'line' | 'point'
   icon?: string | null
+  iconImage?: string | null
+  iconScale?: number | null
 }
 
 interface ProjectData {
@@ -851,7 +853,7 @@ export function EmbedExperience({
                 )}
                 {(project.zones?.length ?? 0) > 0 && (
                   <MapKey
-                    layers={(project.zones || []).map(z => ({ id: z.id, name: z.name, color: z.color, outline: z.strokeColor, kind: z.kind, lineStyle: z.lineStyle, icon: z.icon })).reverse()}
+                    layers={(project.zones || []).map(z => ({ id: z.id, name: z.name, color: z.color, outline: z.strokeColor, kind: z.kind, lineStyle: z.lineStyle, icon: z.icon, iconImage: z.iconImage })).reverse()}
                     hiddenIds={hiddenZoneIds}
                     onToggle={toggleZone}
                     defaultOpen

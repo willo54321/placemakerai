@@ -240,6 +240,30 @@ export function planLayerIcon(kind: 'point' | 'badge', color: string, iconPath: 
   return icon
 }
 
+/**
+ * Size on the map of a plan's own symbols (style.iconImage), before each one's
+ * iconScale. A plan draws its symbols at a fixed size on the sheet, so they
+ * grow as the map is zoomed in past its opening view — modest where the whole
+ * plan is in view and its symbols crowd, full size once there is room.
+ */
+export function planImageIconPx(zoom: number, openingZoom: number): number {
+  return Math.round(Math.max(18, Math.min(36, 24 * 2 ** ((zoom - openingZoom) / 2))) / 2) * 2
+}
+
+/**
+ * A plan layer's own symbol, lifted from the plan's key, as a google.maps.Icon
+ * centred on its point — where the plan drew it, not standing on a pin tip.
+ */
+export function planImageIcon(url: string, px: number, selected = false): google.maps.Icon {
+  const size = Math.round(px * (selected ? 1.18 : 1))
+  const key = `image|${size}|${url}`
+  const cached = planIconCache.get(key)
+  if (cached) return cached
+  const icon = { url, scaledSize: new google.maps.Size(size, size), anchor: new google.maps.Point(size / 2, size / 2) }
+  planIconCache.set(key, icon)
+  return icon
+}
+
 /** Tour stop pin as a google.maps.Icon (feedback pin size, larger when hovered). */
 export function tourStopPinIcon(color: string, glyph: { iconPath?: string | null; number?: number | string }, isHovered = false): google.maps.Icon {
   const size = isHovered ? 48 : 44

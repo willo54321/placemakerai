@@ -10,6 +10,15 @@ export interface LayerStyle {
   strokeWidth: number
   /** Per-feature colours keyed by the value of one attribute. */
   colorBy?: { property: string; colors: Record<string, string> }
+  lineStyle?: 'solid' | 'dashed' | 'dotted'
+  /** Shared marker glyph id (TOUR_STOP_ICON_PATHS). */
+  icon?: string
+  /** The layer's own symbol as a picture (a plan's key icon): an https or data:image URL. */
+  iconImage?: string
+  /** Size of that symbol relative to the plan's other symbols. */
+  iconScale?: number
+  /** What the layer was built from (`plan-import:<file name>`), so a re-import replaces it. */
+  source?: string
 }
 
 export const DEFAULT_LAYER_STYLE: LayerStyle = {

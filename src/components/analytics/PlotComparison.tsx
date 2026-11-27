@@ -32,37 +32,46 @@ export type Segment = {
 
 export type Breakdown = { key: string; label: string; segments: Segment[] }
 
-function SegmentCards({ segments }: { segments: Segment[] }) {
+function SegmentTable({ segments }: { segments: Segment[] }) {
+  const max = Math.max(1, ...segments.map(s => s.total))
+  const hasTheme = segments.some(s => s.theme)
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {segments.map(s => (
-        <div key={s.key} className="flex flex-col rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-3 rounded-full" style={{ background: s.color }} />
-            <h4 className="font-semibold text-slate-900">{s.label}</h4>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-semibold text-slate-900">{s.total}</span>
-            <span className="text-sm text-slate-500">responses</span>
-          </div>
-          {s.sublabel && <div className="mt-1 text-xs text-slate-400">{s.sublabel}</div>}
-          <div className="mt-4">
-            <StanceBar support={s.support} neutral={s.neutral} object={s.object} />
-            <div className="mt-1.5 flex justify-between text-xs text-slate-500">
-              <span>{s.support} support</span>
-              <span>{s.neutral} neutral</span>
-              <span>{s.object} object</span>
-            </div>
-          </div>
-          {s.theme && (
-            <div className="mt-4 border-t border-slate-100 pt-3">
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Leading theme</div>
-              <div className="mt-0.5 text-sm font-medium text-slate-700">{s.theme}</div>
-              {s.headline && <p className="mt-1 text-xs leading-relaxed text-slate-500">{s.headline}</p>}
-            </div>
-          )}
-        </div>
-      ))}
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-xs font-medium text-slate-500">
+            <th className="py-2.5 pl-5 pr-3 text-xs font-medium text-slate-500">Segment</th>
+            <th className="w-24 px-3 py-2.5 text-right text-xs font-medium text-slate-500">Responses</th>
+            <th className="hidden px-3 py-2.5 text-xs font-medium text-slate-500 md:[display:table-cell]">Support · neutral · object</th>
+            {hasTheme && <th className="hidden w-[34%] py-2.5 pl-3 pr-5 text-xs font-medium text-slate-500 lg:[display:table-cell]">Leading theme</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {segments.map(s => (
+            <tr key={s.key} className="border-b border-slate-100 last:border-0 align-top">
+              <td className="py-3 pl-5 pr-3">
+                <div className="font-medium text-slate-900">{s.label}</div>
+                {s.sublabel && <div className="mt-0.5 text-xs text-slate-400">{s.sublabel}</div>}
+              </td>
+              <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{s.total}</td>
+              <td className="hidden px-3 py-3 md:[display:table-cell]">
+                <div style={{ width: `${Math.max(18, (s.total / max) * 100)}%` }}>
+                  <StanceBar support={s.support} neutral={s.neutral} object={s.object} />
+                </div>
+                <div className="mt-1 text-xs tabular-nums text-slate-500">{s.support} · {s.neutral} · {s.object}</div>
+              </td>
+              {hasTheme && <td className="hidden py-3 pl-3 pr-5 lg:[display:table-cell]">
+                {s.theme ? (
+                  <>
+                    <div className="text-slate-700">{s.theme}</div>
+                    {s.headline && <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-500">{s.headline}</p>}
+                  </>
+                ) : <span className="text-slate-400">—</span>}
+              </td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -86,8 +95,8 @@ export function FeedbackBreakdown({ projectId }: { projectId: string }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
-        <h3 className="text-lg font-semibold text-slate-900">Feedback breakdown</h3>
+      <div className="flex items-end justify-between flex-wrap gap-3 mb-3">
+        <h3 className="text-base font-semibold text-slate-900">Breakdown</h3>
         {breakdowns.length > 1 && (
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             {breakdowns.map(b => (
@@ -104,7 +113,7 @@ export function FeedbackBreakdown({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
-      <SegmentCards segments={active.segments} />
+      <SegmentTable segments={active.segments} />
     </div>
   )
 }

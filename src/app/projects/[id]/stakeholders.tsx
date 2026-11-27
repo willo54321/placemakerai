@@ -5,6 +5,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchJson } from '@/lib/fetch-json'
 import { Spinner } from '@/components/Spinner'
 import { toast } from 'sonner'
+import { StakeholderBriefPanel } from './StakeholderBrief'
+import type { StakeholderBrief, BriefRef } from '@/lib/stakeholder-brief'
 import {
   Users, Plus, Building2, Mail, Phone, Trash2, X, Pencil,
   MessageSquare, CalendarDays, Target, Landmark, Download,
@@ -512,6 +514,26 @@ function StakeholderDetailPanel({
   const detailKey = ['stakeholder', projectId, stakeholderId]
   const listKey = ['stakeholders', projectId]
   const [editing, setEditing] = useState(false)
+  // The record whose brief is showing (briefs are per stakeholder, kept for the session).
+  const [briefFor, setBriefFor] = useState<string | null>(null)
+  const [logDraft, setLogDraft] = useState<Partial<EngagementForm> | null>(null)
+  const [flashId, setFlashId] = useState<string | null>(null)
+
+  const brief = useQuery<StakeholderBrief, Error>({
+    queryKey: ['stakeholder-brief', projectId, stakeholderId],
+    queryFn: () => fetchJson(`/api/projects/${projectId}/stakeholders/${stakeholderId}/brief`, { method: 'POST' }),
+    enabled: briefFor === stakeholderId,
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
+    retry: false,
+  })
+
+  const showRef = (ref: BriefRef) => {
+    if (ref.kind === 'enquiry') { onOpenEnquiry?.(ref.id); return }
+    document.getElementById(`eng-${ref.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setFlashId(ref.id)
+    window.setTimeout(() => setFlashId(current => (current === ref.id ? null : current)), 2200)
+  }
 
   const { data: s, isLoading, error } = useQuery<StakeholderDetail>({
     queryKey: detailKey,
@@ -574,6 +596,11 @@ function StakeholderDetailPanel({
           </div>
           {isAdmin && (
             <div className="flex items-center gap-1 shrink-0">
+              {s.engagements.length > 0 && briefFor !== stakeholderId && (
+                <button onClick={() => setBriefFor(stakeholderId)} className="btn-secondary mr-1 px-3 py-1.5 text-sm">
+                  Brief me
+                </button>
+              )}
               <button onClick={() => setEditing(v => !v)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100" aria-label="Edit details">
                 <Pencil size={16} />
               </button>
@@ -626,7 +653,24 @@ function StakeholderDetailPanel({
 
       {/* Body: engagement log */}
       <div className="flex-1 overflow-y-auto p-4 space-y-5 max-h-[calc(100vh-24rem)]">
+        {briefFor === stakeholderId && (
+          <StakeholderBriefPanel
+            name={s.name}
+            brief={brief.data}
+            loading={brief.isFetching}
+            error={brief.error}
+            entryCount={s.engagements.length}
+            isAdmin={isAdmin}
+            onRefresh={() => brief.refetch()}
+            onClose={() => setBriefFor(null)}
+            onRef={showRef}
+            onLogMeeting={() => setLogDraft({ type: 'meeting', title: `Meeting with ${s.name}` })}
+          />
+        )}
         <EngagementTimeline
+          draft={logDraft}
+          onDraftDone={() => setLogDraft(null)}
+          flashId={flashId}
           projectId={projectId}
           stakeholderId={stakeholderId}
           engagements={s.engagements}
@@ -745,7 +789,7 @@ function StanceSuggestion({
 }
 
 function EngagementTimeline({
-  projectId, stakeholderId, engagements, isAdmin, onChanged, onOpenEnquiry,
+  projectId, stakeholderId, engagements, isAdmin, onChanged, onOpenEnquiry, draft, onDraftDone, flashId,
 }: {
   projectId: string
   stakeholderId: string
@@ -753,8 +797,14 @@ function EngagementTimeline({
   isAdmin: boolean
   onChanged: () => void
   onOpenEnquiry?: (enquiryId: string) => void
+  /** Prefilled values for the log form (e.g. from a meeting brief); opens the form. */
+  draft?: Partial<EngagementForm> | null
+  onDraftDone?: () => void
+  flashId?: string | null
 }) {
-  const [adding, setAdding] = useState(false)
+  const [addingManual, setAddingManual] = useState(false)
+  const adding = addingManual || Boolean(draft)
+  const setAdding = (v: boolean) => { setAddingManual(v); if (!v) onDraftDone?.() }
 
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -781,7 +831,13 @@ function EngagementTimeline({
       </div>
 
       {adding && (
-        <AddEngagementForm onCancel={() => setAdding(false)} onSubmit={b => create.mutate(b)} submitting={create.isPending} />
+        <AddEngagementForm
+          key={draft ? JSON.stringify(draft) : 'blank'}
+          initial={draft ?? undefined}
+          onCancel={() => setAdding(false)}
+          onSubmit={b => create.mutate(b)}
+          submitting={create.isPending}
+        />
       )}
 
       {isAdmin && !adding && (
@@ -798,7 +854,7 @@ function EngagementTimeline({
       ) : (
         <ol className="space-y-3 mt-2">
           {engagements.map(e => (
-            <li key={e.id} className="relative pl-4 border-l-2 border-slate-100">
+            <li key={e.id} id={`eng-${e.id}`} className={`relative pl-4 border-l-2 scroll-mt-4 rounded-r transition-colors duration-700 ${flashId === e.id ? 'border-green-400 bg-green-50' : 'border-slate-100'}`}>
               <span className={`absolute -left-[5px] top-1.5 w-2 h-2 rounded-full ${e.source === 'email' ? 'bg-sky-500' : 'bg-green-500'}`} />
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -841,16 +897,20 @@ function EngagementTimeline({
   )
 }
 
+type EngagementForm = { type: string; title: string; description: string; date: string; outcome: string; nextAction: string }
+
 function AddEngagementForm({
-  onCancel, onSubmit, submitting,
+  onCancel, onSubmit, submitting, initial,
 }: {
   onCancel: () => void
   onSubmit: (body: Record<string, unknown>) => void
   submitting: boolean
+  initial?: Partial<EngagementForm>
 }) {
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<EngagementForm>({
     type: 'meeting', title: '', description: '', date: new Date().toISOString().slice(0, 10),
     outcome: '', nextAction: '',
+    ...initial,
   })
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 

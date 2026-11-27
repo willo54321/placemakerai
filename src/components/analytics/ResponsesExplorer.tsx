@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { MessageSquare } from 'lucide-react'
 import { fetchJson } from '@/lib/fetch-json'
+import { ResponseText, responseDetails } from './report-ui'
 
 interface ExplorerItem {
   id: string
@@ -27,15 +27,15 @@ interface WorkspacePayload {
 }
 
 const SOURCE_LABELS: Record<ExplorerItem['type'], string> = {
-  pin: 'Map pin',
-  form: 'Form',
+  pin: 'Map comment',
+  form: 'Survey',
   enquiry: 'Enquiry',
 }
 
 const STANCE_DOT: Record<string, string> = {
-  positive: '#10b981',
-  negative: '#ef4444',
-  neutral: '#94a3b8',
+  positive: '#16A34A',
+  negative: '#DC2626',
+  neutral: '#94A3B8',
 }
 
 const PAGE_SIZE = 20
@@ -145,10 +145,7 @@ export function ResponsesExplorer({
   return (
     <div className="card p-6 scroll-mt-6" ref={containerRef}>
       <div className="mb-4">
-        <h3 className="font-semibold text-slate-900 flex items-center gap-2">
-          <MessageSquare size={18} className="text-brand-600" />
-          Responses
-        </h3>
+        <h3 className="text-base font-semibold text-slate-900">Responses</h3>
         <p className="text-sm text-slate-500">
           {themeFilter == null
             ? `All ${items.length.toLocaleString()} responses`
@@ -158,7 +155,7 @@ export function ResponsesExplorer({
 
       {themeChips.length === 0 && (
         <p className="text-xs text-slate-400 bg-slate-50 rounded-lg px-3 py-2 mb-4">
-          Theme filtering unlocks after the next analysis run — hit Re-analyze above.
+          Theme filtering unlocks after the next analysis run — use Re-analyse above.
         </p>
       )}
       {themeChips.length > 0 && (
@@ -215,7 +212,7 @@ export function ResponsesExplorer({
               />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                  <span className="text-xs font-medium text-slate-400 uppercase tracking-wide">
+                  <span className="text-xs font-medium text-slate-500">
                     {SOURCE_LABELS[item.type]}
                   </span>
                   {(assignment?.themeIds ?? []).map(themeId => (
@@ -227,13 +224,13 @@ export function ResponsesExplorer({
                     </span>
                   ))}
                   <span className="text-xs text-slate-400 ml-auto flex-shrink-0">
-                    {new Date(item.createdAt).toLocaleDateString('en-GB', {
+                    {[responseDetails(item.type, item.content), new Date(item.createdAt).toLocaleDateString('en-GB', {
                       day: 'numeric',
                       month: 'short',
-                    })}
+                    })].filter(Boolean).join(' · ')}
                   </span>
                 </div>
-                <p className="text-sm text-slate-600">{item.content}</p>
+                <div className="text-sm"><ResponseText type={item.type} content={item.content} /></div>
               </div>
             </div>
           )

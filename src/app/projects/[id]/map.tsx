@@ -1633,7 +1633,7 @@ export function EmbedSettingsTab({ projectId, project }: { projectId: string; pr
                       className="w-full p-2 border border-gray-300 rounded-lg text-sm"
                     />
                     <p className="text-xs text-gray-500 mt-1">
-                      Comma-separated. Leave blank for no email notifications. The embed code is in the Construction Issues tab.
+                      Comma-separated. Leave blank for no email notifications. The embed code is in the Embed tab.
                     </p>
                   </div>
                 )}

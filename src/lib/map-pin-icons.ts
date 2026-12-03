@@ -165,11 +165,12 @@ export function getCategoryColor(category: string, opacity: number = 1): string 
   return feedbackColors[category] || feedbackColors.comment
 }
 
-// ---- tour stops --------------------------------------------------------------
+// ---- numbered / glyph pins ---------------------------------------------------
 
 /**
- * A tour stop drawn as the same pin as feedback (body, white head, glyph), in
- * the project colour, with the stop's icon or its number in the head.
+ * The feedback pin (body, white head, glyph) in a given colour, carrying a
+ * marker glyph or a number in its head. Used by plan-layer points, the map key
+ * and the admin map's own markers.
  * `iconPath` is a TOUR_STOP_ICON_PATHS glyph (authored centred on 18,16).
  * Pure string — safe before the Maps API loads (used as an <img> in the embed).
  */
@@ -219,9 +220,9 @@ const planIconCache = new Map<string, google.maps.Icon>()
 
 /**
  * Plan-layer icons as google.maps.Icons, cached so markers keep a stable icon:
- * points (access, substation…) are the tour-stop pin in the layer colour, a
- * little smaller than feedback pins so the plan stays legible; lines get the
- * round badge, centred on the line.
+ * points (access, substation…) are the glyph pin in the layer colour, a little
+ * smaller than feedback pins so the plan stays legible; lines get the round
+ * badge, centred on the line.
  */
 export function planLayerIcon(kind: 'point' | 'badge', color: string, iconPath: string, selected = false): google.maps.Icon {
   const key = `${kind}|${color}|${selected ? 's' : 'n'}|${iconPath}`
@@ -264,7 +265,7 @@ export function planImageIcon(url: string, px: number, selected = false): google
   return icon
 }
 
-/** Tour stop pin as a google.maps.Icon (feedback pin size, larger when hovered). */
+/** Numbered / glyph pin as a google.maps.Icon (feedback pin size, larger when hovered). */
 export function tourStopPinIcon(color: string, glyph: { iconPath?: string | null; number?: number | string }, isHovered = false): google.maps.Icon {
   const size = isHovered ? 48 : 44
   const height = isHovered ? 58 : 53

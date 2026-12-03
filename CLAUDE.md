@@ -41,20 +41,14 @@ stakeholder on the email gets it in their engagement log. Reply-alls thread by I
 against the stored `messageId` (on Enquiry and EnquiryMessage). Routing rules: `classifyNewThread`
 in `src/lib/inbound-email.ts`.
 
-**Re-added 2026-09-10 — Guided tours** (explicit user decision; redesigned rather than restored
-from the pre-descope version): admins author map tours — ordered stops, each with a title, story
-text, optional image (Vercel Blob upload) / YouTube-or-Vimeo video, a camera position captured
-WYSIWYG from the live editor map, an optional spotlight polygon (map dims outside it), and
-per-stop image-overlay visibility. Authored in the **Guided Tours** dashboard tab (`Publish`
-group, admin-only, map-first editor at `src/app/projects/[id]/tours.tsx`) with an in-editor
-preview that reuses the real public player. Public playback lives on the map embed ("Take the
-tour" button) and a dedicated iframe route `/embed/{projectId}/tour[?tour={tourId}]`; the player
-(`src/app/embed/[id]/TourPlayer.tsx`) is a left-docked panel (bottom sheet on mobile) with a
-cinematic fly-to between stops (driven via EmbedMap's `tourCamera` prop — deliberately not the
-`center` prop, which react-google-maps snaps instantly). **Per-stop responses are PublicPins**
-(`PublicPin.tourStopId`, SetNull on stop deletion) so they inherit moderation, appear on the
-feedback map, and feed AI analysis with no extra pipeline; approved ones render under each stop.
-Only `active: true` tours appear publicly (`/api/embed/{id}` returns `tours`).
+**Removed 2026-11-30 — Guided tours** (explicit user decision): the authored map tours rebuilt in
+2026-09 are gone again — the Guided Tours dashboard tab, the map embed's "Take the tour" button,
+the `/embed/{projectId}/tour` route and the admin tour APIs (recoverable from git history if ever
+needed). The `Tour`/`TourStop` models and `PublicPin.tourStopId` deliberately **stay** in
+`prisma/schema.prisma` for now: dropping them is a separate production step for the user to
+decide, and the public feedback left on tour stops remains intact as ordinary map comments.
+Not to be confused with `src/components/ProductTour.tsx` + `User.showTour` — the dashboard
+onboarding walkthrough, which stays.
 
 **Re-added 2026-09-18 — Construction issues** (explicit user decision; rebuilt from the
 pre-descope design with additions): residents report construction issues (noise, dust,
@@ -161,8 +155,6 @@ non-blocking `npm audit` on every push/PR.
 | FeedbackForm | Custom forms with JSON field config |
 | FeedbackResponse | Form submissions (data as JSON) |
 | Enquiry | Public enquiry submissions (analyzed by AI; thread + outbound replies) |
-| Tour | Guided map tour (draft/active) per project |
-| TourStop | Ordered tour stop: story text, media, camera (lat/lng/zoom), spotlight polygon, overlay visibility |
 | Subscriber | Mailing-list contact per project (consent record + unsubscribe token) |
 | Campaign | Mailing-list email (draft → immutable sent record) |
 | GeoLayer | GeoJSON boundaries |
@@ -217,12 +209,10 @@ export async function GET(request: Request, { params }: { params: { id: string }
   layer (`createLayerSplitter` in `src/lib/masterplan-pdf.ts` isolates each layer by *difference*
   rendering, because ArcGIS tags content with both its layer and a data-frame group so a layer
   shown alone draws nothing; `ImageOverlay.color` holds the sampled key swatch; images are WebP).
-  The **tour player** lists the layers as a collapsible, toggleable **Map key** (`MapKey.tsx`);
-  the feedback map itself stays as it was (user decision 2026-10-21). `Project.mapAreas` /
+  The layers are listed as a collapsible, toggleable **Map key** (`MapKey.tsx`); the feedback map
+  itself stays as it was (user decision 2026-10-21). `Project.mapAreas` /
   `src/lib/map-areas.ts` exist (API + schema) but have no UI yet.
 - Enquiry form embed: `/embed/{projectId}/enquiry` (submissions stored for AI analysis)
-- Guided tours: authored per project (Guided Tours tab), played on the map embed or the
-  dedicated `/embed/{projectId}/tour` iframe; per-stop responses are moderated PublicPins
 - Construction issue reporting: dedicated intake-only embed `/embed/{projectId}/issues`
   (name/email required, optional photo); reports are never shown publicly — triaged and
   resolved-with-notes in the Construction Issues tab

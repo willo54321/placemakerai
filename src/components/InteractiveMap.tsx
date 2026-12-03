@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImper
 import { GoogleMap, useJsApiLoader, MarkerF, PolygonF, PolylineF, DrawingManagerF, OverlayView } from '@react-google-maps/api'
 import { X } from 'lucide-react'
 import { RotatableOverlay, calculateRotationAngle, snapAngle } from './RotatableOverlay'
-import { startFlyTo, type FlyToTarget } from '@/lib/fly-to'
 import { TOUR_STOP_ICON_PATHS } from '@/lib/tour-icons'
 import { tourStopPinIcon } from '@/lib/map-pin-icons'
 import { featureColor, type LayerStyle } from '@/lib/layer-style'
@@ -60,12 +59,6 @@ export interface InteractiveMapRef {
   fitToOverlay: (bounds: [[number, number], [number, number]]) => void
 }
 
-export interface SpotlightPolygon {
-  coordinates: number[][][] // GeoJSON Polygon coordinates
-  strokeColor?: string
-  strokeWeight?: number
-}
-
 interface InteractiveMapProps {
   center: [number, number]
   zoom: number
@@ -74,15 +67,10 @@ interface InteractiveMapProps {
   overlays?: ImageOverlay[]
   geoLayers?: GeoLayer[]
   selectedOverlayId?: string | null
-  spotlightPolygon?: SpotlightPolygon | null // Spotlight effect - darkens map except this area
   isAddingMarker?: boolean
   isDrawingMode?: boolean
   activeDrawingTool?: 'polygon' | 'line' | null
   activeDrawingColor?: string
-  // Animated camera move (tour editor/preview). Changing this object's
-  // identity starts a cinematic flight; the `center`/`zoom` props are left
-  // alone because prop-driven changes snap instantly.
-  flyTo?: FlyToTarget | null
   onMapClick?: (lat: number, lng: number) => void
   onMarkerClick?: (markerId: string) => void
   onDrawingCreated?: (geometry: GeoJSON.Geometry, type: 'polygon' | 'line') => void
@@ -124,7 +112,7 @@ function createMarkerIcon(color: string, isHovered: boolean = false): google.map
   }
 }
 
-// Numbered and icon markers (tour stops) use the shared feedback-pin shape
+// Numbered and icon markers use the shared feedback-pin shape
 const createNumberedMarkerIcon = (color: string, number: string | number, isHovered: boolean = false) =>
   tourStopPinIcon(color, { number }, isHovered)
 
@@ -202,7 +190,6 @@ const InteractiveMap = forwardRef<InteractiveMapRef, InteractiveMapProps>(({
   overlays = [],
   geoLayers = [],
   selectedOverlayId = null,
-  spotlightPolygon = null,
   isAddingMarker = false,
   isDrawingMode = false,
   activeDrawingTool = null,
@@ -212,7 +199,6 @@ const InteractiveMap = forwardRef<InteractiveMapRef, InteractiveMapProps>(({
   onDrawingCreated,
   onDrawingClick,
   onBoundsChange,
-  flyTo = null,
   onOverlayClick,
   onOverlayBoundsChange,
   onOverlayRotationChange,
@@ -301,12 +287,6 @@ const InteractiveMap = forwardRef<InteractiveMapRef, InteractiveMapProps>(({
 
     return () => google.maps.event.removeListener(listener)
   }, [map, onBoundsChange])
-
-  // Cinematic camera flight, keyed on the flyTo object's identity
-  useEffect(() => {
-    if (!map || !flyTo) return
-    return startFlyTo(map, flyTo)
-  }, [map, flyTo])
 
   // Keep the latest onOverlayClick in a ref so we can diff overlays without the
   // effect re-running (and tearing down every overlay) whenever the handler
@@ -562,8 +542,8 @@ const InteractiveMap = forwardRef<InteractiveMapRef, InteractiveMapProps>(({
       gestureHandling: 'greedy',
       maxZoom: 17,
       minZoom: 10,
-      // Renders in-between zoom levels so the tour fly-to animation glides
-      // instead of stepping through whole raster zoom levels.
+      // Renders in-between zoom levels so zoom changes glide instead of
+      // stepping through whole raster zoom levels.
       isFractionalZoomEnabled: true,
     }
   }, [isLoaded])
@@ -709,35 +689,6 @@ const InteractiveMap = forwardRef<InteractiveMapRef, InteractiveMapProps>(({
           }
           return null
         })}
-
-        {/* Spotlight effect - dark overlay with hole for highlighted area */}
-        {spotlightPolygon && spotlightPolygon.coordinates && spotlightPolygon.coordinates[0] && (
-          <PolygonF
-            paths={[
-              // Outer bounds covering the world (clockwise)
-              [
-                { lat: -85, lng: -180 },
-                { lat: 85, lng: -180 },
-                { lat: 85, lng: 180 },
-                { lat: -85, lng: 180 },
-              ],
-              // Inner hole - the spotlight area (counter-clockwise for hole)
-              spotlightPolygon.coordinates[0].map(coord => ({
-                lat: coord[1],
-                lng: coord[0]
-              })).reverse()
-            ]}
-            options={{
-              fillColor: '#000000',
-              fillOpacity: 0.5,
-              strokeColor: spotlightPolygon.strokeColor || '#F59E0B',
-              strokeWeight: spotlightPolygon.strokeWeight ?? 3,
-              strokeOpacity: 1,
-              clickable: false,
-              zIndex: 5
-            }}
-          />
-        )}
 
         {markers.filter(m => m.latitude != null && m.longitude != null).map(marker => (
           <MarkerF

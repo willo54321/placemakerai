@@ -51,12 +51,29 @@ export function getClientIp(request: Request): string {
  * Register a hit for `key` against the in-memory fallback limiter.
  * Returns { ok:false } when the limit is exceeded.
  */
+/**
+ * Drop windows that have already elapsed. Without this the map grows for every
+ * key ever seen — one entry per visitor IP per endpoint — on a long-lived
+ * instance. Swept on a timer rather than on every call so a burst of requests
+ * doesn't walk the whole map each time.
+ */
+let lastSweep = 0
+function sweepExpired(now: number): void {
+  if (now - lastSweep < 60_000) return
+  lastSweep = now
+  // forEach, not for..of: tsconfig targets es5 and will not iterate a Map.
+  const stale: string[] = []
+  buckets.forEach((bucket, key) => { if (bucket.resetAt < now) stale.push(key) })
+  for (const key of stale) buckets.delete(key)
+}
+
 export function rateLimit(
   key: string,
   limit: number,
   windowMs: number
 ): { ok: boolean; retryAfter: number } {
   const now = Date.now()
+  sweepExpired(now)
   const bucket = buckets.get(key)
 
   if (!bucket || bucket.resetAt < now) {
@@ -70,6 +87,19 @@ export function rateLimit(
 
   bucket.count++
   return { ok: true, retryAfter: 0 }
+}
+
+/**
+ * Forget the hits recorded for `key` — used when an attempt turns out to be
+ * legitimate (a correct password) and so should not count towards a lockout.
+ */
+/** How many windows are being tracked in memory. For diagnostics and tests. */
+export function rateLimitBucketCount(): number {
+  return buckets.size
+}
+
+export function clearRateLimit(key: string): void {
+  buckets.delete(key)
 }
 
 function tooManyRequests(retryAfter: number) {
@@ -87,13 +117,21 @@ export async function rateLimitResponse(
   request: Request,
   scope: string,
   limit: number,
-  windowMs: number
+  windowMs: number,
+  /**
+   * Narrows the bucket beyond the caller's IP — pass a project id so that busy
+   * traffic to one consultation cannot exhaust the allowance for every other
+   * one behind the same office NAT or CDN egress address. It goes in the
+   * identity rather than the scope so the limiter cache stays one per scope.
+   */
+  bucket?: string
 ): Promise<NextResponse | null> {
   const ip = getClientIp(request)
+  const identity = bucket ? `${ip}:${bucket}` : ip
 
   if (redis) {
     try {
-      const result = await getLimiter(scope, limit, windowMs).limit(ip)
+      const result = await getLimiter(scope, limit, windowMs).limit(identity)
       if (result.success) return null
       const retryAfter = Math.max(
         1,
@@ -106,6 +144,6 @@ export async function rateLimitResponse(
     }
   }
 
-  const { ok, retryAfter } = rateLimit(`${scope}:${ip}`, limit, windowMs)
+  const { ok, retryAfter } = rateLimit(`${scope}:${identity}`, limit, windowMs)
   return ok ? null : tooManyRequests(retryAfter)
 }

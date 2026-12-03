@@ -29,7 +29,6 @@ interface Project {
   embedEnabled?: boolean
   issuesEnabled?: boolean
   feedbackForms?: FeedbackForm[]
-  tours?: Array<{ id: string; name: string; active: boolean }>
 }
 
 const FEEDBACK_API_FIELDS = [
@@ -141,17 +140,6 @@ export function EmbedTab({
           allow="geolocation"
           enabled={embedEnabled && Boolean(project.issuesEnabled)}
           disabledHint={embedEnabled ? 'Turn on issue reporting in Website settings' : offHint}
-        />
-
-        <EmbedCodePanel
-          title="Guided tour"
-          description="Walks visitors through the proposals stop by stop."
-          url={`${origin}/embed/${projectId}/tour`}
-          height={700}
-          allow="geolocation"
-
-          enabled={embedEnabled && (project.tours || []).some(t => t.active)}
-          disabledHint={embedEnabled ? 'Publish a tour in Guided Tours' : offHint}
         />
       </section>
 

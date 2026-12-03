@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchJson } from '@/lib/fetch-json'
 import { Spinner } from '@/components/Spinner'
@@ -10,7 +10,7 @@ import { CopyFields, NewEmailModal, SignatureModal, SignaturePreview } from './e
 import { toast } from 'sonner'
 import {
   Inbox, Mail, Building2, Phone, ArrowDownLeft, ArrowUpRight,
-  CheckCheck, Clock, AlertCircle, CircleDot, Send, PenLine, Plus, Users, UserPlus, X,
+  CheckCheck, Clock, AlertCircle, CircleDot, Send, PenLine, Plus, Users, UserPlus, X, Trash2,
 } from 'lucide-react'
 
 type EnquiryStatus = 'new' | 'open' | 'closed'
@@ -155,10 +155,13 @@ export function EnquiriesTab({
   const filtered = useMemo(() => {
     return enquiries.filter(e => {
       if (statusFilter !== 'all' && e.status !== statusFilter) return false
-      if (unreadOnly && e.read) return false
+      // The open thread stays listed even once reading it has marked it read,
+      // otherwise opening anything under this filter removes it from the list
+      // and clears the selection — nothing can be read at all.
+      if (unreadOnly && e.read && e.id !== selectedId) return false
       return true
     })
-  }, [enquiries, statusFilter, unreadOnly])
+  }, [enquiries, statusFilter, unreadOnly, selectedId])
 
   const unreadCount = useMemo(() => enquiries.filter(e => !e.read).length, [enquiries])
 
@@ -197,6 +200,25 @@ export function EnquiriesTab({
 
   const markRead = (id: string, read: boolean) => {
     patchMutation.mutate({ id, body: { read } })
+  }
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) =>
+      fetchJson(`/api/projects/${projectId}/enquiries/${id}`, { method: 'DELETE' }),
+    onSuccess: (_res, id) => {
+      setSelectedId(null)
+      queryClient.removeQueries({ queryKey: ['enquiry', projectId, id] })
+      queryClient.invalidateQueries({ queryKey: listKey })
+      toast.success('Enquiry deleted')
+    },
+    onError: (err: Error) => toast.error(err.message || 'Could not delete enquiry'),
+  })
+
+  // Closing the thread as well, so selecting it again doesn't instantly
+  // re-mark it read.
+  const markUnread = (id: string) => {
+    markRead(id, false)
+    setSelectedId(null)
   }
 
   const selectEnquiry = (row: EnquiryRow) => {
@@ -377,6 +399,9 @@ export function EnquiriesTab({
                 enquiryId={selectedId}
                 isAdmin={isAdmin}
                 onStatusChange={(status) => patchMutation.mutate({ id: selectedId, body: { status } })}
+                onMarkUnread={() => markUnread(selectedId)}
+                onDelete={() => deleteMutation.mutate(selectedId)}
+                deleting={deleteMutation.isPending}
                 onEditSignature={() => setEditingSignature(true)}
                 onOpenStakeholder={onOpenStakeholder}
               />
@@ -394,12 +419,16 @@ export function EnquiriesTab({
 }
 
 function ThreadView({
-  projectId, enquiryId, isAdmin, onStatusChange, onEditSignature, onOpenStakeholder,
+  projectId, enquiryId, isAdmin, onStatusChange, onMarkUnread, onDelete, deleting,
+  onEditSignature, onOpenStakeholder,
 }: {
   projectId: string
   enquiryId: string
   isAdmin: boolean
   onStatusChange: (status: EnquiryStatus) => void
+  onMarkUnread: () => void
+  onDelete: () => void
+  deleting: boolean
   onEditSignature: () => void
   onOpenStakeholder?: (stakeholderId: string) => void
 }) {
@@ -413,6 +442,10 @@ function ThreadView({
     queryKey: ['enquiry', projectId, enquiryId],
     queryFn: () => fetchJson(`/api/projects/${projectId}/enquiries/${enquiryId}`),
   })
+
+  // isPending only flips on the next render, so repeated Cmd+Enter or rapid
+  // clicks can start a second send before the button disables.
+  const sending = useRef(false)
 
   const sendReply = useMutation({
     mutationFn: (body: string) =>
@@ -433,11 +466,14 @@ function ThreadView({
       else toast.error('Reply saved, but the email failed to send')
     },
     onError: (e: Error) => toast.error(e.message || 'Could not send reply'),
+    onSettled: () => { sending.current = false },
   })
 
   const submitReply = () => {
     const body = reply.trim()
-    if (body && !sendReply.isPending) sendReply.mutate(body)
+    if (!body || sending.current) return
+    sending.current = true
+    sendReply.mutate(body)
   }
 
   if (isLoading) {
@@ -476,16 +512,41 @@ function ThreadView({
             </div>
           </div>
           {isAdmin ? (
-            <select
-              value={enquiry.status}
-              onChange={e => onStatusChange(e.target.value as EnquiryStatus)}
-              aria-label="Enquiry status"
-              className="text-sm rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white text-slate-700 focus:ring-green-500 focus:border-green-500"
-            >
-              <option value="new">New</option>
-              <option value="open">Open</option>
-              <option value="closed">Closed</option>
-            </select>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <select
+                value={enquiry.status}
+                onChange={e => onStatusChange(e.target.value as EnquiryStatus)}
+                aria-label="Enquiry status"
+                className="text-sm rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white text-slate-700 focus:ring-green-500 focus:border-green-500"
+              >
+                <option value="new">New</option>
+                <option value="open">Open</option>
+                <option value="closed">Closed</option>
+              </select>
+              {enquiry.read && (
+                <button
+                  type="button"
+                  onClick={onMarkUnread}
+                  className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  title="Mark unread"
+                  aria-label="Mark unread"
+                >
+                  <CircleDot size={16} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm(`Delete this enquiry from ${enquiry.submitterName}?\n\nThe whole conversation goes with it. This cannot be undone.`)) onDelete()
+                }}
+                disabled={deleting}
+                className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50"
+                title="Delete enquiry"
+                aria-label="Delete enquiry"
+              >
+                {deleting ? <Spinner size="sm" /> : <Trash2 size={16} />}
+              </button>
+            </div>
           ) : (
             <StatusBadge status={enquiry.status} />
           )}

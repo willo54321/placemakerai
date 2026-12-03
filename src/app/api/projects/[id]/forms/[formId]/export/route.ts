@@ -47,7 +47,7 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
   }
 
-  const header = ['response_id', 'submitted_at', ...fields.map(f => f.label), ...extraKeys]
+  const header = ['response_id', 'submitted_at', 'handled', 'handled_at', ...fields.map(f => f.label), ...extraKeys]
   const rows = [header.map(escape).join(',')]
   form.responses.forEach(response => {
     const data = (response.data as Record<string, unknown>) || {}
@@ -55,6 +55,8 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
       [
         response.id,
         response.submittedAt.toISOString(),
+        response.handled ? 'yes' : 'no',
+        response.handledAt?.toISOString() ?? '',
         ...fields.map(f => valueFor(data, f)),
         ...extraKeys.map(key => (Array.isArray(data[key]) ? (data[key] as unknown[]).join('; ') : data[key])),
       ].map(escape).join(',')

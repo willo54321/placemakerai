@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { handleApiError, withApiHandler } from './api-error'
 
 const req = (method = 'POST') =>
-  new Request('http://localhost/api/projects/p1/tours', { method })
+  new Request('http://localhost/api/projects/p1/layers', { method })
 
 describe('handleApiError', () => {
   it('decodes an unreachable database (dev Postgres not running) to 503', async () => {

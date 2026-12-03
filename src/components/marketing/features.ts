@@ -23,7 +23,7 @@ export const FEATURES: Feature[] = [
     titleMute: '— and understand their views.',
     lead: 'People need to understand a proposal before they can give useful feedback. PlaceMaker AI gives you several ways to explain your plans and collect what residents think.',
     points: [
-      'Interactive maps, guided tours, surveys and enquiry forms',
+      'Interactive maps, surveys and enquiry forms',
       'Every response collected in one place',
       'AI-assisted themes, checked against the original responses',
     ],

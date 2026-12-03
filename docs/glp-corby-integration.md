@@ -145,24 +145,7 @@ one form, both purposes.
 Visitors drop pins and comments directly in the iframe; nothing else to wire. Its
 colours/fonts are configured on the Placemaker side, not in the site's CSS.
 
-## 4. Guided tour (optional)
-
-If the project has a published tour, embed it as its own iframe — it walks visitors
-through the proposals stop by stop on the map, with a response box at each stop:
-
-```html
-<iframe src="https://platform.placemakerai.io/embed/cmtu4dmd80000j1xet4f8hwl1/tour"
-        title="Site tour" width="100%" height="640"
-        loading="lazy"
-        style="border: 1px solid #e5e7eb; border-radius: 8px;"></iframe>
-```
-
-The tour opens automatically inside the iframe; nothing else to wire. If the page shows
-"No Tour Available", no tour has been published yet — ask Will, don't work around it.
-(The main feedback map iframe in §3 also grows a "Take the tour" button once a tour is
-published; the dedicated iframe above is for a standalone tour section.)
-
-## 5. General feedback/survey forms (optional)
+## 4. General feedback/survey forms (optional)
 
 An existing site form (contact, survey) can also feed the feedback corpus:
 

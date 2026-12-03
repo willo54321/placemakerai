@@ -212,3 +212,34 @@ export async function PATCH(
     assigneeId: updated.assigneeId,
   })
 }
+
+// DELETE - Remove an enquiry and its whole thread (spam, tests, duplicates).
+// The cascade also drops the engagement-log entries written from its emails.
+// Requires ADMIN.
+export async function DELETE(
+  request: Request,
+  props: { params: Promise<{ id: string; enquiryId: string }> }
+) {
+  const params = await props.params;
+  const denied = await authorizeProject(params.id, 'ADMIN')
+  if (denied) return denied
+
+  // Scope the delete to this project so an enquiry from another project cannot
+  // be deleted via a mismatched projectId in the URL.
+  const { count } = await prisma.enquiry.deleteMany({
+    where: { id: params.enquiryId, projectId: params.id },
+  })
+
+  if (count === 0) {
+    return NextResponse.json({ error: 'Enquiry not found' }, { status: 404 })
+  }
+
+  await logAudit({
+    projectId: params.id,
+    action: 'enquiry.delete',
+    targetType: 'enquiry',
+    targetId: params.enquiryId,
+  })
+
+  return NextResponse.json({ success: true })
+}

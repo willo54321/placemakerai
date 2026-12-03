@@ -4,7 +4,6 @@ import ThemesChartDemo from './demos/ThemesChartDemo'
 import FeedbackMapDemo from './demos/FeedbackMapDemo'
 import FormBuilderDemo from './demos/FormBuilderDemo'
 import EnquiryInboxDemo from './demos/EnquiryInboxDemo'
-import GuidedTourDemo from './demos/GuidedTourDemo'
 
 export default function Consultation() {
   return (
@@ -27,24 +26,6 @@ export default function Consultation() {
             <div className="mkt-feature__media">
               <FeedbackMapDemo />
             </div>
-          </div>
-        </div>
-
-        {/* Guided tours — flipped */}
-        <div style={{ marginTop: 72 }}>
-          <div className="mkt-feature mkt-feature--flip">
-            <Reveal>
-              <h3 className="mkt-h3" style={{ fontSize: '1.6rem' }}>
-                Guided tours and project information
-              </h3>
-              <p style={{ marginTop: 16, fontSize: '1.02rem' }}>
-                Walk people through a masterplan, explain individual features and use images or video to show
-                what is proposed — so the consultation starts from a shared understanding of the scheme.
-              </p>
-            </Reveal>
-            <Reveal className="mkt-feature__media" delay={80}>
-              <GuidedTourDemo />
-            </Reveal>
           </div>
         </div>
 

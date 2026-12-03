@@ -8,11 +8,13 @@ import { issueCategoryLabel } from '@/lib/issues'
 // Copies below this count are treated as coincidence, not a campaign.
 const CAMPAIGN_ALERT_MIN_COPIES = 3
 
-type Tab = 'overview' | 'feedback' | 'forms' | 'website' | 'analytics' | 'settings' | 'issues'
+type Tab = 'overview' | 'feedback' | 'forms' | 'enquiries' | 'website' | 'analytics' | 'settings' | 'issues'
 
 type FocusItem =
   | { kind: 'pin'; id: string }
   | { kind: 'response'; formId: string; responseId: string }
+  | { kind: 'enquiry'; id: string }
+  | { kind: 'issue'; id: string }
 
 interface OverviewTabProps {
   project: any
@@ -28,9 +30,21 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
   const issuePins = (project.publicPins || []).filter((p: any) => p.mode === 'issues')
   const publicPinCount = feedbackPins.length
   const formCount = project.feedbackForms?.length || 0
+  const formResponseCount = (project.feedbackForms || []).reduce(
+    (sum: number, form: any) => sum + (form._count?.responses || form.responses?.length || 0),
+    0
+  )
 
   // Calculate pending items
-  const pendingComments = feedbackPins.filter((p: any) => !p.approved).length
+  const pendingPins = feedbackPins.filter((p: any) => !p.approved)
+  const pendingComments = pendingPins.length
+  // "Review N pending" has to land on the moderation list. Navigating to the
+  // tab alone opens its default sub-tab, which is the map editor; focusing a
+  // pin is what switches to Responses.
+  const reviewPending = () =>
+    pendingPins.length > 0
+      ? onNavigate('feedback', { kind: 'pin', id: pendingPins[0].id })
+      : onNavigate('feedback')
   const openIssues = issuePins.filter((p: any) => !p.resolved).length
 
   // Unified activity feed: pins, issue reports, form responses, and enquiries, newest first.
@@ -40,7 +54,9 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
     date: string
     title: string
     detail: string
-    pending?: boolean
+    // Chip label for an item still needing attention. Issue reports are never
+    // moderated, so theirs reads open/resolved, not 'awaiting review'.
+    status?: string
     target: Tab
     targetLabel: string
     focus?: FocusItem
@@ -53,7 +69,7 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       date: pin.createdAt,
       title: pin.name ? `Map comment from ${pin.name}` : 'Anonymous map comment',
       detail: pin.comment,
-      pending: !pin.approved,
+      status: pin.approved ? undefined : 'awaiting review',
       target: 'feedback',
       targetLabel: 'Review',
       focus: { kind: 'pin', id: pin.id },
@@ -64,9 +80,10 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       date: pin.createdAt,
       title: `${issueCategoryLabel(pin.category)} issue from ${pin.name || 'a resident'}`,
       detail: pin.comment,
-      pending: !pin.resolved,
+      status: pin.resolved ? undefined : 'open',
       target: 'issues',
       targetLabel: 'Review',
+      focus: { kind: 'issue', id: pin.id },
     })),
     ...(project.feedbackForms || []).flatMap((form: any) =>
       (form.responses || []).map((response: any): ActivityItem => {
@@ -90,8 +107,9 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       date: enquiry.createdAt,
       title: `Enquiry from ${enquiry.submitterName}`,
       detail: enquiry.subject,
-      target: 'analytics',
-      targetLabel: 'Analytics',
+      target: 'enquiries',
+      targetLabel: 'View',
+      focus: { kind: 'enquiry', id: enquiry.id },
     })),
   ]
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -140,7 +158,7 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
 
   const metrics = [
     {
-      label: 'Public Comments',
+      label: 'Map Comments',
       value: publicPinCount,
       icon: MessageCircle,
       color: 'bg-purple-500',
@@ -155,7 +173,7 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       color: 'bg-amber-500',
       bgColor: 'bg-amber-50',
       textColor: 'text-amber-700',
-      onClick: () => onNavigate('feedback'),
+      onClick: reviewPending,
     },
     {
       label: 'Forms',
@@ -164,6 +182,15 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       color: 'bg-slate-500',
       bgColor: 'bg-slate-50',
       textColor: 'text-slate-700',
+      onClick: () => onNavigate('forms'),
+    },
+    {
+      label: 'Form Responses',
+      value: formResponseCount,
+      icon: FileText,
+      color: 'bg-blue-500',
+      bgColor: 'bg-blue-50',
+      textColor: 'text-blue-700',
       onClick: () => onNavigate('forms'),
     },
     ...(project.issuesEnabled || issuePins.length > 0
@@ -184,7 +211,6 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       {/* Header */}
       <div>
         <h2 className="text-lg font-semibold text-slate-900">Project Overview</h2>
-        <p className="text-sm text-slate-600">At-a-glance summary of your consultation project</p>
       </div>
 
       {/* Status Banner */}
@@ -272,13 +298,10 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
       {/* Activity Feed */}
       <div className="bg-white rounded-xl border border-slate-200" data-tour="activity-feed">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <div>
-            <h3 className="font-medium text-slate-900">Activity</h3>
-            <p className="text-xs text-slate-400">Latest feedback across the map, forms, and enquiries</p>
-          </div>
+          <h3 className="font-medium text-slate-900">Activity</h3>
           {pendingComments > 0 && (
             <button
-              onClick={() => onNavigate('feedback')}
+              onClick={reviewPending}
               className="text-sm text-amber-600 hover:text-amber-700 flex items-center gap-1 font-medium"
             >
               <Clock size={14} />
@@ -292,17 +315,21 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
               const style = ACTIVITY_ICON[item.kind]
               const Icon = style.icon
               return (
-                <div key={item.id} className="px-4 py-3 flex items-start gap-3">
+                <button
+                  key={item.id}
+                  onClick={() => onNavigate(item.target, item.focus)}
+                  className="w-full px-4 py-3 flex items-start gap-3 text-left hover:bg-slate-50 transition-colors group"
+                >
                   <div className={`w-8 h-8 rounded-lg ${style.bg} flex items-center justify-center shrink-0 mt-0.5`}>
                     <Icon size={15} className={style.color} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium text-slate-800">{item.title}</span>
-                      {item.pending && (
+                      {item.status && (
                         <span className="text-xs font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 flex items-center gap-1">
                           <Clock size={10} />
-                          awaiting review
+                          {item.status}
                         </span>
                       )}
                       <span className="text-xs text-slate-400">
@@ -316,13 +343,10 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
                     </div>
                     <p className="text-sm text-slate-600 line-clamp-2 break-words">{item.detail}</p>
                   </div>
-                  <button
-                    onClick={() => onNavigate(item.target, item.focus)}
-                    className="text-xs text-brand-600 hover:text-brand-700 flex items-center gap-1 shrink-0 mt-1"
-                  >
+                  <span className="text-xs text-brand-600 group-hover:text-brand-700 flex items-center gap-1 shrink-0 mt-1">
                     {item.targetLabel} <ArrowRight size={12} />
-                  </button>
-                </div>
+                  </span>
+                </button>
               )
             })}
             {activity.length > visibleActivity && (
@@ -378,7 +402,7 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
           </button>
           {pendingComments > 0 && (
             <button
-              onClick={() => onNavigate('feedback')}
+              onClick={reviewPending}
               className="px-4 py-2 bg-amber-100 hover:bg-amber-200 rounded-lg text-sm font-medium text-amber-700 transition-colors"
             >
               Review {pendingComments} Pending Comment{pendingComments > 1 ? 's' : ''}

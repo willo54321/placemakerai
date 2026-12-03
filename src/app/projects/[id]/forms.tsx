@@ -35,6 +35,46 @@ interface FeedbackForm {
 
 const splitList = (text: string) => text.split(',').map((s: string) => s.trim()).filter(Boolean)
 
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i])
+
+/**
+ * Comma-separated list editor. The typed text is held verbatim — joining the
+ * parsed array back into the input ate every comma and trailing space as it
+ * was typed — while the parent still gets the parsed list on each keystroke.
+ */
+function ListInput({
+  id,
+  placeholder,
+  value,
+  onChange,
+}: {
+  id: string
+  placeholder: string
+  value: string[]
+  onChange: (list: string[]) => void
+}) {
+  const [sync, setSync] = useState(() => ({ text: value.join(', '), list: value }))
+
+  // Re-fill only when the list changed somewhere else (AI prefill, reset),
+  // never while the difference is just punctuation the user is still typing.
+  if (!sameList(sync.list, value)) setSync({ text: value.join(', '), list: value })
+
+  return (
+    <input
+      id={id}
+      type="text"
+      placeholder={placeholder}
+      value={sync.text}
+      onChange={e => {
+        const list = splitList(e.target.value)
+        setSync({ text: e.target.value, list })
+        onChange(list)
+      }}
+      className="input"
+    />
+  )
+}
+
 export function FormsTab({
   projectId,
   forms,
@@ -137,7 +177,18 @@ export function FormsTab({
   })
 
   const addField = () => {
-    setFields([...fields, { id: Date.now(), type: 'text', label: '', required: false, options: [] }])
+    // Updater form, and an id stepped past the existing ones: two clicks in the
+    // same tick would otherwise drop one field and share a Date.now() id.
+    setFields(prev => [
+      ...prev,
+      {
+        id: Math.max(Date.now(), ...prev.map(f => Number(f.id) + 1 || 0)),
+        type: 'text',
+        label: '',
+        required: false,
+        options: [],
+      },
+    ])
   }
 
   const updateField = (id: number, updates: any) => {
@@ -167,7 +218,6 @@ export function FormsTab({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">Feedback Forms</h2>
-          <p className="text-sm text-slate-600">Create and manage feedback collection forms</p>
         </div>
         {canManageForms && (
           <div className="flex items-center gap-3">
@@ -336,13 +386,11 @@ export function FormsTab({
                             <label htmlFor={`field-rows-${field.id}`} className="sr-only">
                               Rows
                             </label>
-                            <input
+                            <ListInput
                               id={`field-rows-${field.id}`}
-                              type="text"
                               placeholder="Rows (comma separated)"
-                              value={field.rows?.join(', ') || ''}
-                              onChange={e => updateField(field.id, { rows: splitList(e.target.value) })}
-                              className="input"
+                              value={field.rows || []}
+                              onChange={rows => updateField(field.id, { rows })}
                             />
                             <p className="helper-text">One row per item to rate, separated by commas</p>
                           </div>
@@ -352,13 +400,11 @@ export function FormsTab({
                             <label htmlFor={`field-options-${field.id}`} className="sr-only">
                               Options
                             </label>
-                            <input
+                            <ListInput
                               id={`field-options-${field.id}`}
-                              type="text"
                               placeholder="Options (comma separated)"
-                              value={field.options?.join(', ') || ''}
-                              onChange={e => updateField(field.id, { options: splitList(e.target.value) })}
-                              className="input"
+                              value={field.options || []}
+                              onChange={options => updateField(field.id, { options })}
                             />
                             <p className="helper-text">Enter options separated by commas</p>
                           </div>
@@ -368,13 +414,11 @@ export function FormsTab({
                             <label htmlFor={`field-specify-${field.id}`} className="sr-only">
                               Options that ask for details
                             </label>
-                            <input
+                            <ListInput
                               id={`field-specify-${field.id}`}
-                              type="text"
                               placeholder="Options that ask for details, e.g. Other – please specify"
-                              value={field.specify?.join(', ') || ''}
-                              onChange={e => updateField(field.id, { specify: splitList(e.target.value) })}
-                              className="input"
+                              value={field.specify || []}
+                              onChange={specify => updateField(field.id, { specify })}
                             />
                             <p className="helper-text">Choosing one of these options opens a text box; must match an option exactly</p>
                           </div>

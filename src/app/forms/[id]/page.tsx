@@ -2,9 +2,13 @@
 
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { CheckCircle, AlertCircle } from 'lucide-react'
-import { useState, use } from 'react';
+import { useRef, useState, use } from 'react';
 import { fetchJson } from '@/lib/fetch-json'
 import { fieldKey, matrixRowKey, specifyKey, type FormFieldDef } from '@/lib/form-fields'
+
+// 24px on phones so the controls clear the minimum touch target; shrink-0
+// keeps a long option label from squeezing them.
+const choiceInputClass = 'w-6 h-6 sm:w-4 sm:h-4 shrink-0'
 
 export default function PublicFormPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -13,6 +17,7 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
   const [gdprConsent, setGdprConsent] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
+  const consentRef = useRef<HTMLInputElement>(null)
 
   const { data: form, isLoading, isError } = useQuery({
     queryKey: ['form', params.id],
@@ -49,7 +54,18 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
         <div className="bg-white p-8 rounded-lg shadow text-center max-w-md">
           <CheckCircle size={48} className="mx-auto text-green-500 mb-4" />
           <h1 className="text-xl font-bold mb-2">Thank you!</h1>
-          <p className="text-gray-600">Your feedback has been submitted successfully.</p>
+          <p className="text-gray-600">Your feedback has been submitted successfully. There is nothing else you need to do.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setFormData({})
+              setGdprConsent(false)
+              setSubmitted(false)
+            }}
+            className="mt-6 text-blue-600 hover:underline"
+          >
+            Submit another response
+          </button>
         </div>
       </div>
     )
@@ -67,9 +83,11 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!gdprConsent) return
 
     const errors: Record<string, string> = {}
+    if (!gdprConsent) {
+      errors.gdprConsent = 'Please tick this box so we can use your feedback.'
+    }
 
     for (const field of fields) {
       const key = fieldKey(field)
@@ -84,6 +102,8 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
           errors[key] = 'Please select at least one option.'
         } else if (field.type === 'matrix' && (field.rows ?? []).some((_, i) => !formData[matrixRowKey(field, i)])) {
           errors[key] = 'Please answer every row.'
+        } else if (typeof value === 'string' && !value.trim()) {
+          errors[key] = 'Please answer this question.'
         }
       }
 
@@ -107,6 +127,7 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
 
     if (Object.keys(errors).length > 0) {
       setValidationErrors(errors)
+      if (errors.gdprConsent) consentRef.current?.focus()
       return
     }
 
@@ -188,7 +209,7 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
                 <div className="space-y-2">
                   {field.options?.map((o: string) => (
                     <div key={o}>
-                      <label className="flex items-center gap-2">
+                      <label className="flex items-center gap-2 py-1">
                         <input
                           type="radio"
                           name={key}
@@ -196,6 +217,7 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
                           required={field.required}
                           checked={formData[key] === o}
                           onChange={e => setValue(key, e.target.value)}
+                          className={choiceInputClass}
                         />
                         {o}
                       </label>
@@ -209,11 +231,12 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
                     const current: string[] = formData[key] || []
                     return (
                       <div key={o}>
-                        <label className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 py-1">
                           <input
                             type="checkbox"
                             checked={current.includes(o)}
                             onChange={e => setValue(key, e.target.checked ? [...current, o] : current.filter(v => v !== o))}
+                            className={choiceInputClass}
                           />
                           {o}
                         </label>
@@ -231,13 +254,14 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
                         <legend className="text-sm px-1">{row}</legend>
                         <div className="flex flex-wrap gap-x-4 gap-y-2">
                           {field.options?.map(o => (
-                            <label key={o} className="flex items-center gap-1.5 text-sm">
+                            <label key={o} className="flex items-center gap-1.5 text-sm py-1">
                               <input
                                 type="radio"
                                 name={rowKey}
                                 value={o}
                                 checked={formData[rowKey] === o}
                                 onChange={e => setValue(rowKey, e.target.value)}
+                                className={choiceInputClass}
                               />
                               {o}
                             </label>
@@ -253,18 +277,19 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
                     <button
                       key={n}
                       type="button"
+                      aria-pressed={formData[key] === n}
                       className={`w-10 h-10 border rounded ${formData[key] === n ? 'bg-blue-600 text-white' : 'hover:bg-gray-50'}`}
-                      onClick={() => setValue(key, n)}
+                      onClick={() => setValue(key, formData[key] === n ? undefined : n)}
                     >
                       {n}
                     </button>
                   ))}
                 </div>
               ) : field.type === 'subscribe' ? (
-                <label className="flex items-start gap-2 text-sm">
+                <label className="flex items-start gap-2 text-sm py-1">
                   <input
                     type="checkbox"
-                    className="mt-0.5"
+                    className={`mt-0.5 ${choiceInputClass}`}
                     checked={formData[key] === true}
                     onChange={e => setValue(key, e.target.checked)}
                   />
@@ -290,19 +315,27 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
             <div className="flex items-start gap-3">
               <input
                 id="gdprConsent"
+                ref={consentRef}
                 type="checkbox"
                 checked={gdprConsent}
-                onChange={e => setGdprConsent(e.target.checked)}
-                className="mt-1 w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-600"
-                required
+                onChange={e => {
+                  setGdprConsent(e.target.checked)
+                  setValidationErrors(({ gdprConsent: _consent, ...rest }) => rest)
+                }}
+                className={`mt-0.5 ${choiceInputClass} text-blue-600 border-gray-300 rounded focus:ring-blue-600`}
+                aria-invalid={validationErrors.gdprConsent ? true : undefined}
+                aria-describedby={validationErrors.gdprConsent ? 'consent-error' : undefined}
               />
-              <label htmlFor="gdprConsent" className="text-sm text-gray-600">
+              <label htmlFor="gdprConsent" className="text-sm text-gray-600 py-1">
                 I consent to my data being processed to respond to my feedback. <span className="text-red-500">*</span>{' '}
                 <a href="/privacy" target="_blank" className="text-blue-600 hover:underline">
                   Privacy Policy
                 </a>
               </label>
             </div>
+            {validationErrors.gdprConsent && (
+              <p id="consent-error" className="text-sm text-red-600">{validationErrors.gdprConsent}</p>
+            )}
           </div>
 
           {submitError && (
@@ -314,7 +347,7 @@ export default function PublicFormPage(props: { params: Promise<{ id: string }> 
 
           <button
             type="submit"
-            disabled={submitResponse.isPending || !gdprConsent}
+            disabled={submitResponse.isPending}
             className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50"
           >
             {submitResponse.isPending ? 'Submitting...' : 'Submit'}

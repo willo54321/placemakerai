@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, ChevronUp, Trash2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { answerFields } from '@/lib/form-fields'
+import { findRespondent } from '@/app/projects/[id]/forms/[formId]/respondent'
 
 export interface NumberedResponse {
   id: string
@@ -80,8 +81,7 @@ export function FormResponseList({
   return (
     <div className="space-y-4">
     {responses.map((response) => {
-      const name = response.data.name || response.data.Name || response.data.fullName || response.data.full_name
-      const email = response.data.email || response.data.Email || response.data.emailAddress
+      const { name, email, keys: respondentKeys } = findRespondent(fields, response.data)
       const isExpanded = expandedResponse === response.id
 
       // Build a map of data keys to form field labels
@@ -114,7 +114,7 @@ export function FormResponseList({
       }
 
       // Get preview fields (excluding name, email, and consent fields)
-      const excludeKeys = ['name', 'Name', 'fullName', 'full_name', 'email', 'Email', 'emailAddress', 'gdprConsent', 'consent', 'dataConsent']
+      const excludeKeys = [...respondentKeys, 'name', 'Name', 'fullName', 'full_name', 'email', 'Email', 'emailAddress', 'gdprConsent', 'consent', 'dataConsent']
       const previewEntries = Object.entries(response.data)
         .filter(([key]) => !excludeKeys.includes(key))
         .slice(0, 2)
@@ -131,94 +131,89 @@ export function FormResponseList({
                 : 'bg-white border-slate-200 hover:border-slate-300 hover:shadow-sm'
           }`}
         >
-          <button
-            onClick={() => setExpandedResponse(isExpanded ? null : response.id)}
-            className="w-full p-4 flex items-start gap-4 text-left"
-          >
-            {/* Avatar / Number */}
-            <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 font-semibold text-sm ${
-              isExpanded ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {name ? name.charAt(0).toUpperCase() : `#${response.responseNumber}`}
-            </div>
-
-            <div className="flex-1 min-w-0">
-              {/* Name & Email row */}
-              <div className="flex items-center gap-2 flex-wrap">
-                {name ? (
-                  <span className="font-semibold text-slate-900">{name}</span>
-                ) : (
-                  <span className="font-medium text-slate-600">Response #{response.responseNumber}</span>
-                )}
-                {email && (
-                  <a
-                    href={`mailto:${email}`}
-                    onClick={e => e.stopPropagation()}
-                    className="text-sm text-blue-600 hover:underline"
-                  >
-                    {email}
-                  </a>
-                )}
-                {response.handled && (
-                  <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
-                    <Check size={12} aria-hidden="true" /> Handled
-                  </span>
-                )}
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={e => {
-                    e.stopPropagation()
-                    setHandled.mutate({ responseId: response.id, handled: !response.handled })
-                  }}
-                  onKeyDown={e => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return
-                    e.preventDefault()
-                    e.stopPropagation()
-                    setHandled.mutate({ responseId: response.id, handled: !response.handled })
-                  }}
-                  className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200 hover:border-slate-300 cursor-pointer"
-                >
-                  {response.handled
-                    ? <><Undo2 size={12} aria-hidden="true" /> Mark not handled</>
-                    : <><Check size={12} aria-hidden="true" /> Mark handled</>}
-                </span>
+          {/* The expand trigger sits behind the row instead of wrapping it: the email
+              link and handled toggle cannot be nested inside a <button>. */}
+          <div className="relative">
+            <button
+              onClick={() => setExpandedResponse(isExpanded ? null : response.id)}
+              aria-expanded={isExpanded}
+              aria-label={isExpanded ? `Collapse response #${response.responseNumber}` : `Expand response #${response.responseNumber}`}
+              className="absolute inset-0 rounded-xl"
+            />
+            <div className="relative p-4 flex items-start gap-4 text-left pointer-events-none">
+              {/* Avatar / Number */}
+              <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 font-semibold text-sm ${
+                isExpanded ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {name ? name.charAt(0).toUpperCase() : `#${response.responseNumber}`}
               </div>
 
-              {/* Date */}
-              <p className="text-xs text-slate-400 mt-0.5">
-                {new Date(response.submittedAt).toLocaleDateString('en-GB', {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })}
-              </p>
-
-              {/* Preview of first fields (when collapsed) */}
-              {!isExpanded && previewEntries.length > 0 && (
-                <p className="text-sm text-slate-500 mt-2 line-clamp-1">
-                  {previewEntries.map(([key, value], i) => (
-                    <span key={key}>
-                      {i > 0 && ' · '}
-                      <span className="text-slate-400">{getDisplayLabel(key)}:</span>{' '}
-                      {Array.isArray(value) ? value.join(', ') : String(value).substring(0, 50)}
+              <div className="flex-1 min-w-0">
+                {/* Name & Email row */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {name ? (
+                    <span className="font-semibold text-slate-900">{name}</span>
+                  ) : (
+                    <span className="font-medium text-slate-600">Response #{response.responseNumber}</span>
+                  )}
+                  {email && (
+                    <a
+                      href={`mailto:${email}`}
+                      className="text-sm text-blue-600 hover:underline pointer-events-auto"
+                    >
+                      {email}
+                    </a>
+                  )}
+                  {response.handled && (
+                    <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
+                      <Check size={12} aria-hidden="true" /> Handled
                     </span>
-                  ))}
-                </p>
-              )}
-            </div>
+                  )}
+                  <button
+                    onClick={() => setHandled.mutate({ responseId: response.id, handled: !response.handled })}
+                    className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200 hover:border-slate-300 pointer-events-auto"
+                  >
+                    {response.handled
+                      ? <><Undo2 size={12} aria-hidden="true" /> Mark not handled</>
+                      : <><Check size={12} aria-hidden="true" /> Mark handled</>}
+                  </button>
+                </div>
 
-            <div className={`p-1.5 rounded-lg transition-colors ${isExpanded ? 'bg-blue-100' : 'bg-slate-100'}`}>
-              {isExpanded ? (
-                <ChevronUp size={18} className="text-blue-600" />
-              ) : (
-                <ChevronDown size={18} className="text-slate-400" />
-              )}
+                {/* Date */}
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {new Date(response.submittedAt).toLocaleDateString('en-GB', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </p>
+
+                {/* Preview of first fields (when collapsed) */}
+                {!isExpanded && previewEntries.length > 0 && (
+                  <p className="text-sm text-slate-500 mt-2 line-clamp-1">
+                    {previewEntries.map(([key, value], i) => (
+                      <span key={key}>
+                        {i > 0 && ' · '}
+                        <span className="text-slate-400">{getDisplayLabel(key)}:</span>{' '}
+                        {Array.isArray(value) ? value.join(', ') : String(value).substring(0, 50)}
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </div>
+
+              <div className={`p-1.5 rounded-lg transition-colors ${isExpanded ? 'bg-blue-100' : 'bg-slate-100'}`}>
+                {isExpanded ? (
+                  <ChevronUp size={18} className="text-blue-600" />
+                ) : (
+                  <ChevronDown size={18} className="text-slate-400" />
+                )}
+              </div>
             </div>
-          </button>
+          </div>
 
           {/* Expanded content */}
           {isExpanded && (

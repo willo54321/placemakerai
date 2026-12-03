@@ -5,8 +5,6 @@ import { useJsApiLoader } from '@react-google-maps/api'
 import { MessageCircle, ThumbsUp, ThumbsDown, X, Send, MapPin, ChevronLeft, ChevronRight, Lightbulb, Pentagon, CheckCircle, AlertCircle, Layers, HardHat, Camera, Volume2, Wind, Car, Home, ShieldAlert, Clock, MoreHorizontal } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { MapKey } from './MapKey'
-import { TourPlayer } from './TourPlayer'
-import type { TourData, TourStopData, TourResponse } from './TourPlayer'
 import { ISSUE_CATEGORY_LABELS } from '@/lib/issues'
 
 const EmbedMap = dynamic(() => import('./EmbedMap'), {
@@ -50,7 +48,6 @@ interface PublicPin {
   comment: string
   votes: number
   createdAt: string
-  tourStopId: string | null
   // Issue-reporter embed only
   photoUrl?: string | null
   resolved?: boolean
@@ -98,7 +95,6 @@ interface ProjectData {
   overlays: Overlay[]
   pins: PublicPin[]
   zones?: Zone[]
-  tours: TourData[]
   // Styling customization
   embedPrimaryColor: string | null
   embedFontFamily: string | null
@@ -141,26 +137,65 @@ const ISSUE_CATEGORIES = [
 
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024
 
-// Shared by the main map embed (/embed/[id]), the dedicated tour route
-// (/embed/[id]/tour) and the issue reporter (/embed/[id]/issues). tourMode
-// hides the feedback chrome and auto-opens the tour on load; issuesMode swaps
-// the categories for construction-issue ones, requires name/email, allows a
-// photo, and shows resolved reports with their resolution notes.
+// A project with no boundary or plan has nothing on the map to show where the
+// site is, so a county-wide saved zoom just hides it.
+const SITE_MIN_ZOOM = 14
+
+// Project.mapZoom's schema default — what a project that has never had a view
+// saved from the map editor still holds.
+const UNSET_MAP_ZOOM = 10
+
+/**
+ * What to tell the submitter when the API refuses a submission. The API sends a
+ * readable reason (and a Retry-After when it rate limits); a single
+ * "please try again" threw all of that away.
+ */
+export function submitFailureMessage(
+  status: number,
+  retryAfter: string | null,
+  serverError: string | null,
+  fallback: string
+): string {
+  if (status === 429) {
+    return `Too many submissions from this device. Please wait ${retryWaitLabel(retryAfter)} and send it again — nothing you typed has been lost.`
+  }
+  return serverError?.trim() || fallback
+}
+
+function retryWaitLabel(retryAfter: string | null): string {
+  const seconds = Number(retryAfter)
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'a minute'
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`
+  const minutes = Math.ceil(seconds / 60)
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`
+}
+
+/**
+ * A spent read bucket is temporary, so it must not read as a missing project:
+ * say what happened, name the wait and leave the visitor a way back in.
+ */
+export function loadBusyMessage(retryAfter: string | null): string {
+  return `Too many requests from this device. The map will load again in about ${retryWaitLabel(retryAfter)}.`
+}
+
+// Shared by the main map embed (/embed/[id]) and the issue reporter
+// (/embed/[id]/issues). issuesMode swaps the categories for
+// construction-issue ones, requires name/email, allows a photo, and shows
+// resolved reports with their resolution notes.
 export function EmbedExperience({
   projectId,
-  tourMode = false,
   issuesMode = false,
-  initialTourId,
 }: {
   projectId: string
-  tourMode?: boolean
   issuesMode?: boolean
-  initialTourId?: string
 }) {
   const categories = issuesMode ? ISSUE_CATEGORIES : CATEGORIES
 
   const [project, setProject] = useState<ProjectData | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A rate-limited load is worth retrying; a missing project is not.
+  const [loadRetryable, setLoadRetryable] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
 
   // Drawing state
@@ -173,6 +208,8 @@ export function EmbedExperience({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitSuccess, setSubmitSuccess] = useState(false)
+  // Id of the submission just accepted, shown as the submitter's reference
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null)
   const [voteError, setVoteError] = useState<string | null>(null)
   const [form, setForm] = useState({
     comment: '',
@@ -197,13 +234,6 @@ export function EmbedExperience({
 
   // Coarse (touch) pointer detection for touch-appropriate draw copy
   const [isCoarsePointer, setIsCoarsePointer] = useState(false)
-
-  // Guided tour state. The player is controlled from here so map marker
-  // clicks and panel navigation stay in sync.
-  const [tourOpen, setTourOpen] = useState(false)
-  const [activeTourId, setActiveTourId] = useState<string | null>(null)
-  const [tourStopIndex, setTourStopIndex] = useState(-1) // -1 = intro screen
-  const [tourCamera, setTourCamera] = useState<{ center: [number, number]; zoom: number } | null>(null)
 
   // Visitor-adjustable opacity for image overlays (null until seeded from the
   // admin-configured value; visitor changes are client-side only, not persisted).
@@ -251,10 +281,19 @@ export function EmbedExperience({
   useEffect(() => {
     fetch(`/api/embed/${projectId}${issuesMode ? '?mode=issues' : ''}`)
       .then(r => {
+        // A spent read bucket is transient, so it must not land on the same
+        // dead end as a project that does not exist.
+        if (r.status === 429) {
+          setError(loadBusyMessage(r.headers.get('Retry-After')))
+          setLoadRetryable(true)
+          setLoading(false)
+          return null
+        }
         if (!r.ok) throw new Error('Failed to load')
         return r.json()
       })
       .then(data => {
+        if (!data) return
         setProject(data)
         // Set default map type based on project setting
         setMapType(data.embedDefaultSatellite ? 'satellite' : 'roadmap')
@@ -264,7 +303,7 @@ export function EmbedExperience({
         setError(issuesMode ? 'This issue reporter is not available' : 'This map is not available')
         setLoading(false)
       })
-  }, [projectId, issuesMode])
+  }, [projectId, issuesMode, loadAttempt])
 
   // Exit draw mode on Escape (only while drawing and the form isn't open)
   useEffect(() => {
@@ -314,6 +353,7 @@ export function EmbedExperience({
     if (!pendingShape || !form.comment.trim() || !form.gdprConsent) return
     if (issuesMode && (!form.name.trim() || !form.email.trim())) return
 
+    const genericFailure = issuesMode ? 'Failed to submit your report. Please try again.' : 'Failed to submit your feedback. Please try again.'
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -362,12 +402,17 @@ export function EmbedExperience({
         body: JSON.stringify(body)
       })
 
-      if (!response.ok) throw new Error('Failed to submit')
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null)
+        throw new Error(submitFailureMessage(response.status, response.headers.get('Retry-After'), failure?.error ?? null, genericFailure))
+      }
 
       // Consume the response so the request completes, but do NOT add the
       // pin to the visible map: submissions are moderated and would otherwise
-      // appear published, then vanish on reload (looking like deletion).
-      await response.json().catch(() => null)
+      // appear published, then vanish on reload (looking like deletion). Its
+      // id is the reference the submitter can quote back to the team.
+      const created = await response.json().catch(() => null)
+      setSubmittedRef(typeof created?.id === 'string' ? created.id : null)
 
       // Show an explicit success state instead of silently closing.
       setPendingShape(null)
@@ -375,7 +420,7 @@ export function EmbedExperience({
       setSubmitSuccess(true)
     } catch (err) {
       // Inline error (window.alert is blocked in cross-origin iframes).
-      setSubmitError(issuesMode ? 'Failed to submit your report. Please try again.' : 'Failed to submit your feedback. Please try again.')
+      setSubmitError(err instanceof Error && err.message ? err.message : genericFailure)
     } finally {
       setSubmitting(false)
     }
@@ -387,6 +432,7 @@ export function EmbedExperience({
     setDrawMode(null)
     setSubmitError(null)
     setSubmitSuccess(false)
+    setSubmittedRef(null)
     setForm({ comment: '', name: '', email: '', gdprConsent: false, mailingConsent: false })
     setSelectedCategory(issuesMode ? 'noise' : 'question')
     handlePhotoChange(null)
@@ -446,102 +492,21 @@ export function EmbedExperience({
 
   const filteredPins = project?.pins.filter(p => categoryFilters[p.category] !== false) || []
 
-  // ---- Guided tour wiring (not shown on the issue reporter) ----
-  const tours = useMemo(() => (issuesMode ? [] : project?.tours || []), [project?.tours, issuesMode])
-  const activeTour = tours.find(t => t.id === activeTourId) || null
-  const activeStop = activeTour && tourStopIndex >= 0 ? activeTour.stops[tourStopIndex] : null
+  // Opening camera. Boundary layers and imported plans get framed by the map
+  // itself (frameSite); when there are none, don't open wider than
+  // SITE_MIN_ZOOM whatever the project has saved, or the site is nowhere to be
+  // seen and feedback lands kilometres away.
+  const siteFramed = (project?.zones?.length ?? 0) > 0 || (project?.overlays.length ?? 0) > 0
+  const siteKnown = project?.latitude != null && project?.longitude != null
+  const siteCenter: [number, number] = [project?.latitude ?? 51.5074, project?.longitude ?? -0.1278]
+  const siteZoom = siteFramed ? project?.mapZoom || 15 : Math.max(project?.mapZoom || 15, SITE_MIN_ZOOM)
+  // A camera captured in the map editor (or written by a plan import) is a
+  // deliberate choice, so auto-framing is only for projects that never set
+  // one. mapZoom is never null — new projects carry the schema default — so an
+  // untouched camera is the one still sitting on it.
+  const savedCamera = siteKnown && project?.mapZoom != null && project.mapZoom !== UNSET_MAP_ZOOM
 
-  // Approved responses grouped by tour stop (tour responses are public pins)
-  const tourResponsesByStop = useMemo(() => {
-    const byStop = new Map<string, TourResponse[]>()
-    for (const pin of project?.pins || []) {
-      if (!pin.tourStopId) continue
-      const list = byStop.get(pin.tourStopId) || []
-      list.push({ id: pin.id, comment: pin.comment, createdAt: pin.createdAt })
-      byStop.set(pin.tourStopId, list)
-    }
-    return byStop
-  }, [project?.pins])
-
-  // Camera for a stop. When the panel is side-docked (sm+) shift the target
-  // west so the stop lands in the centre of the *visible* map, not under the
-  // panel. 396px = panel width + margin; 360/(256·2^zoom) = degrees lng per px.
-  const cameraForStop = (stop: TourStopData): { center: [number, number]; zoom: number } => {
-    let lng = stop.longitude
-    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches) {
-      lng -= (396 / 2) * (360 / (256 * Math.pow(2, stop.zoom)))
-    }
-    return { center: [stop.latitude, lng], zoom: stop.zoom }
-  }
-
-  const handleTourStopIndexChange = (index: number) => {
-    if (!activeTour) return
-    setTourStopIndex(index)
-    const stop = activeTour.stops[index]
-    if (stop) setTourCamera(cameraForStop(stop))
-  }
-
-  const handleTourSelect = (tourId: string) => {
-    setActiveTourId(tourId || null)
-    setTourStopIndex(-1)
-  }
-
-  const handleCloseTour = () => {
-    // On the dedicated tour page there is nothing behind the tour: leaving
-    // resets it to the overview instead of closing the panel.
-    if (!tourMode) {
-      setTourOpen(false)
-      setActiveTourId(null)
-    }
-    setTourStopIndex(-1)
-    // Fly back to the project's default view rather than snapping
-    if (project) {
-      setTourCamera({
-        center: [project.latitude || 51.5074, project.longitude || -0.1278],
-        zoom: project.mapZoom || 15,
-      })
-    }
-  }
-
-  const handleTourResponse = async (stop: TourStopData, data: { category: string; comment: string; name: string }) => {
-    const response = await fetch(`/api/embed/${projectId}/pins`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        shapeType: 'pin',
-        latitude: stop.latitude,
-        longitude: stop.longitude,
-        category: data.category,
-        comment: data.comment,
-        name: data.name || null,
-        gdprConsent: true,
-        tourStopId: stop.id,
-      }),
-    })
-    if (!response.ok) throw new Error('Failed to submit')
-    // Moderated: consume the response but don't add the pin to the map.
-    await response.json().catch(() => null)
-  }
-
-  // In tour mode (dedicated /tour route) the tour opens as soon as data loads.
-  useEffect(() => {
-    if (!tourMode || !project) return
-    setTourOpen(true)
-    const requested = initialTourId && project.tours.find(t => t.id === initialTourId)
-    if (requested) {
-      setActiveTourId(requested.id)
-    } else if (project.tours.length === 1) {
-      setActiveTourId(project.tours[0].id)
-    }
-  }, [tourMode, project, initialTourId])
-
-  // Overlays visible at the current stop (null = all)
-  const visibleOverlays = useMemo(() => {
-    if (!project) return []
-    if (!activeStop || !activeStop.showOverlays) return project.overlays
-    const allowed = new Set(activeStop.showOverlays)
-    return project.overlays.filter(o => allowed.has(o.id))
-  }, [project, activeStop])
+  const visibleOverlays = useMemo(() => project?.overlays || [], [project?.overlays])
 
   // Seed the visitor opacity slider from the first overlay's admin-configured
   // opacity once the project loads, then let the visitor override it.
@@ -553,20 +518,9 @@ export function EmbedExperience({
   const effectiveOverlayOpacity = overlayOpacity ?? (project?.overlays?.[0]?.opacity ?? 0.7)
 
   // Overlays handed to the map with the visitor-controlled opacity applied.
-  // During a guided tour the authored per-stop opacity is preserved.
-  const displayOverlays = useMemo(() => {
-    const shown = visibleOverlays.filter(o => !hiddenOverlayIds.has(o.id))
-    return tourOpen ? shown : shown.map(o => ({ ...o, opacity: effectiveOverlayOpacity }))
-  }, [visibleOverlays, effectiveOverlayOpacity, tourOpen, hiddenOverlayIds])
-
-
-  const tourActive = tourOpen || tourMode
-
-  // Stable identity: the fly-to effect in EmbedMap keys on this object, so it
-  // must only change when the camera target actually changes.
-  const embedTourCamera = useMemo(
-    () => (tourCamera ? { lat: tourCamera.center[0], lng: tourCamera.center[1], zoom: tourCamera.zoom } : null),
-    [tourCamera]
+  const displayOverlays = useMemo(
+    () => visibleOverlays.filter(o => !hiddenOverlayIds.has(o.id)).map(o => ({ ...o, opacity: effectiveOverlayOpacity })),
+    [visibleOverlays, effectiveOverlayOpacity, hiddenOverlayIds]
   )
 
   // Get instruction text based on draw mode (touch-appropriate copy on coarse pointers)
@@ -582,6 +536,17 @@ export function EmbedExperience({
         return ''
     }
   }
+
+  // Why Submit is unavailable — mirrors the guard in handleSubmit.
+  const submitBlockedReason = !form.comment.trim()
+    ? issuesMode ? 'Describe the issue to submit your report.' : 'Add a comment to submit your feedback.'
+    : issuesMode && !form.name.trim()
+    ? 'Add your name so the team can follow up.'
+    : issuesMode && !form.email.trim()
+    ? 'Add your email so the team can follow up.'
+    : !form.gdprConsent
+    ? 'Tick the consent box to submit.'
+    : null
 
   // Get shape type label for form
   const getShapeLabel = () => {
@@ -601,7 +566,7 @@ export function EmbedExperience({
         <MapsScriptPreloader />
         <div className="text-center">
           <div className="w-8 h-8 border-2 border-brand-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-          <p className="text-gray-500">{tourMode ? 'Loading tour...' : issuesMode ? 'Loading issue reporter...' : 'Loading consultation map...'}</p>
+          <p className="text-gray-500">{issuesMode ? 'Loading issue reporter...' : 'Loading consultation map...'}</p>
         </div>
       </div>
     )
@@ -614,31 +579,27 @@ export function EmbedExperience({
           <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <MapPin size={32} className="text-gray-400" />
           </div>
-          <h1 className="text-xl font-semibold text-gray-900 mb-2">{issuesMode ? 'Issue Reporter Unavailable' : 'Map Unavailable'}</h1>
+          <h1 className="text-xl font-semibold text-gray-900 mb-2">
+            {loadRetryable ? 'One Moment' : issuesMode ? 'Issue Reporter Unavailable' : 'Map Unavailable'}
+          </h1>
           <p className="text-gray-500">{error || (issuesMode ? 'This issue reporter is not available' : 'This consultation map is not available')}</p>
+          {loadRetryable && (
+            <button
+              onClick={() => {
+                setLoading(true)
+                setError(null)
+                setLoadRetryable(false)
+                setLoadAttempt(n => n + 1)
+              }}
+              className="mt-4 px-5 py-2.5 bg-brand-600 text-white rounded-lg font-medium shadow hover:bg-brand-700 transition-colors"
+            >
+              Try again
+            </button>
+          )}
         </div>
       </div>
     )
   }
-
-  if (tourMode && project.tours.length === 0) {
-    return (
-      <div className="h-screen w-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <MapPin size={32} className="text-gray-400" />
-          </div>
-          <h1 className="text-xl font-semibold text-gray-900 mb-2">No Tour Available</h1>
-          <p className="text-gray-500">This project doesn&apos;t have a published tour yet</p>
-        </div>
-      </div>
-    )
-  }
-
-  const center: [number, number] = [
-    project.latitude || 51.5074,
-    project.longitude || -0.1278
-  ]
 
   // Get font URL for Google Fonts
   const fontFamily = project.embedFontFamily || 'DM Sans'
@@ -667,11 +628,12 @@ export function EmbedExperience({
       <div className="h-screen w-screen relative overflow-hidden" style={{ fontFamily: `'${fontFamily}', sans-serif` }}>
         {/* Map fills entire screen */}
         <EmbedMap
-          center={center}
-          zoom={project.mapZoom || 15}
-          tourCamera={embedTourCamera}
+          center={siteCenter}
+          zoom={siteZoom}
+          frameSite={!savedCamera}
+          siteRing={siteKnown}
           overlays={displayOverlays}
-          pins={tourActive || project.embedReferenceOnly ? [] : filteredPins}
+          pins={project.embedReferenceOnly ? [] : filteredPins}
           zones={(project.zones || []).filter(z => !hiddenZoneIds.has(z.id))}
           pendingPin={pendingShape?.type === 'pin' ? { lat: pendingShape.lat!, lng: pendingShape.lng! } : null}
           pendingShape={pendingShape && pendingShape.type === 'polygon' ? { type: pendingShape.type, geometry: pendingShape.geometry } : null}
@@ -682,17 +644,13 @@ export function EmbedExperience({
           onVote={handleVote}
           mapType={mapType || 'satellite'}
           votedPins={votedPins}
-          highlight={activeStop?.highlight || null}
-          tourStops={tourOpen && activeTour ? activeTour.stops : []}
-          activeTourStopIndex={tourStopIndex >= 0 ? tourStopIndex : null}
-          onTourStopClick={handleTourStopIndexChange}
           hideStreetLabels={project.embedHideStreetLabels || false}
           primaryColor={project.embedPrimaryColor || undefined}
           issuesMode={issuesMode}
         />
 
         {/* Feedback Buttons - Top Right (only if pins or drawing allowed and not reference mode) */}
-        {!tourActive && !project.embedReferenceOnly && (project.allowPins || project.allowDrawing) && (
+        {!project.embedReferenceOnly && (project.allowPins || project.allowDrawing) && (
           <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
             {/* Add Pin Button */}
             {project.allowPins && (
@@ -759,11 +717,13 @@ export function EmbedExperience({
           </div>
         )}
 
-        {/* Left Sidebar (hidden while a tour is open; in reference mode it holds only the map key) */}
-        {!tourActive && (!project.embedReferenceOnly || (project.zones?.length ?? 0) > 0) && (
-        <div className={`absolute top-4 left-4 z-10 transition-all duration-300 ${sidebarCollapsed ? 'w-auto' : 'w-80'}`}>
+        {/* Left Sidebar (in reference mode it holds only the map key).
+            Expanded on a phone it is full width, so it drops below the
+            top-right action buttons rather than covering them. */}
+        {(!project.embedReferenceOnly || (project.zones?.length ?? 0) > 0) && (
+        <div className={`absolute left-4 z-10 flex flex-col pointer-events-none transition-all duration-300 ${sidebarCollapsed ? 'top-4 w-auto' : 'top-32 right-4 bottom-[10.5rem] sm:top-4 sm:bottom-auto sm:right-auto sm:w-80'}`}>
           {/* Sidebar Header */}
-          <div className={`bg-brand-600 p-4 flex items-start justify-between ${sidebarCollapsed ? 'rounded-xl' : 'rounded-t-xl'}`}>
+          <div className={`bg-brand-600 p-4 flex items-start justify-between shrink-0 pointer-events-auto ${sidebarCollapsed ? 'rounded-xl' : 'rounded-t-xl'}`}>
             {!sidebarCollapsed && (
               <div className="text-white flex-1 mr-3">
                 <h2 className="font-bold text-lg">{issuesMode ? 'Report a Construction Issue' : project.embedReferenceOnly ? project.name : 'Feedback Map'}</h2>
@@ -778,21 +738,26 @@ export function EmbedExperience({
             )}
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              aria-label={sidebarCollapsed ? 'Show the map legend' : 'Hide the map legend'}
+              aria-expanded={!sidebarCollapsed}
               className="p-2 bg-brand-500/50 hover:bg-brand-500 rounded-lg transition-colors text-white shrink-0"
             >
               {sidebarCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
             </button>
           </div>
 
-          {/* Sidebar Content */}
+          {/* Sidebar Content. On mobile the panel is full-width, so the column
+              is bounded above the basemap pill and Google's zoom stack in the
+              bottom-right; the content shrinks into whatever room is left
+              rather than being drawn over them. */}
           {!sidebarCollapsed && (
-            <div className="bg-white rounded-b-xl shadow-lg max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <div className="bg-white rounded-b-xl shadow-lg min-h-0 pointer-events-auto sm:max-h-[calc(100vh-6rem)] overflow-y-auto">
               <div className="p-4">
                 {project.embedReferenceOnly ? null : issuesMode ? (
                   <div className="space-y-3">
                     <ol className="space-y-3">
                       {[
-                        'Click "Report an Issue", then place a pin (or draw an area) where the problem is',
+                        `Click "Report an Issue", then place a pin${project.allowDrawing ? ' (or draw an area)' : ''} where the problem is`,
                         'Describe the issue and add a photo if it helps',
                         'The project team reviews every report and follows up with you by email',
                       ].map((step, i) => (
@@ -835,6 +800,9 @@ export function EmbedExperience({
                         {/* Toggle Switch */}
                         <button
                           onClick={() => toggleCategoryFilter(cat.id)}
+                          role="switch"
+                          aria-checked={isEnabled}
+                          aria-label={`Show ${cat.label} on the map`}
                           className={`relative w-12 h-7 rounded-full transition-colors ${
                             isEnabled ? 'bg-brand-500' : 'bg-gray-200'
                           }`}
@@ -866,20 +834,19 @@ export function EmbedExperience({
         </div>
         )}
 
-        {/* Map Type Button - Bottom Right (behind the tour sheet on mobile) */}
+        {/* Map Type Button - Bottom Right, clear of Google's zoom buttons
+            (bottom-right, ~90px tall) which it used to sit on top of. */}
         {mapType && (
           <button
             onClick={() => setMapType(mapType === 'satellite' ? 'roadmap' : 'satellite')}
-            className={`absolute bottom-4 right-4 z-10 bg-brand-600 text-white px-5 py-2.5 rounded-lg font-medium shadow-lg hover:bg-brand-700 transition-colors ${
-              tourOpen ? 'hidden sm:block' : ''
-            }`}
+            className="absolute bottom-28 right-4 z-10 bg-brand-600 text-white px-5 py-2.5 rounded-lg font-medium shadow-lg hover:bg-brand-700 transition-colors"
           >
             {mapType === 'satellite' ? 'Map' : 'Satellite'}
           </button>
         )}
 
-        {/* Overlay opacity - Bottom Left (visitor-adjustable, sits above the tour button) */}
-        {!tourActive && visibleOverlays.length > 0 && (
+        {/* Overlay opacity - Bottom Left (visitor-adjustable) */}
+        {visibleOverlays.length > 0 && (
           <div className="absolute left-4 z-10 bottom-4">
             <div
               className="bg-white/95 backdrop-blur rounded-xl shadow-lg px-3 py-2 flex items-center gap-2.5 max-w-[calc(100vw-2rem)]"
@@ -907,25 +874,6 @@ export function EmbedExperience({
           </div>
         )}
 
-        {/* Tour player panel */}
-        {tourOpen && (
-          <TourPlayer
-            tours={tours}
-            tour={activeTour}
-            stopIndex={tourStopIndex}
-            onTourSelect={handleTourSelect}
-            onStopIndexChange={handleTourStopIndexChange}
-            onClose={handleCloseTour}
-            responsesByStop={tourResponsesByStop}
-            canRespond={!project.embedReferenceOnly}
-            onSubmitResponse={handleTourResponse}
-            keyLayers={visibleOverlays}
-            hiddenLayerIds={hiddenOverlayIds}
-            onToggleLayer={toggleOverlay}
-            standalone={tourMode}
-          />
-        )}
-
         {/* Success Confirmation Panel */}
         {showForm && submitSuccess && (
           <div className="absolute inset-0 z-20 bg-black/30 flex items-end sm:items-center justify-center p-4">
@@ -934,11 +882,23 @@ export function EmbedExperience({
                 <CheckCircle className="w-8 h-8 text-green-600" />
               </div>
               <h2 className="text-xl font-semibold text-gray-900 mb-2">Thank you</h2>
-              <p className="text-gray-600 mb-6">
+              <p className="text-gray-600 mb-4">
                 {issuesMode
                   ? 'Your report has been passed to the project team. They will follow up with you by email if needed.'
-                  : 'Your feedback has been received and will appear on the map once it has been reviewed.'}
+                  : 'Your comment has been received by the project team and is waiting to be reviewed. It will appear on the map once it has been published.'}
               </p>
+              {/* The form is gone once this shows, so keep a copy of what was
+                  sent and the reference to quote — nothing else records it. */}
+              {form.comment.trim() && (
+                <blockquote className={`p-3 bg-gray-50 border border-gray-200 rounded-lg text-left text-sm text-gray-600 max-h-32 overflow-y-auto whitespace-pre-line ${submittedRef ? 'mb-4' : 'mb-6'}`}>
+                  {form.comment.trim()}
+                </blockquote>
+              )}
+              {submittedRef && (
+                <p className="text-xs text-gray-500 mb-6">
+                  Your reference: <span className="font-mono font-medium text-gray-700">{submittedRef.slice(-8).toUpperCase()}</span>
+                </p>
+              )}
               <button
                 onClick={cancelDrawing}
                 className="w-full px-4 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 font-medium transition-colors"
@@ -1070,6 +1030,22 @@ export function EmbedExperience({
                     className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                     maxLength={100}
                   />
+                  {/* Map feedback is email-free by design, so say where to go
+                      for an answer rather than leaving people waiting for one. */}
+                  {!issuesMode && (
+                    <p className="text-xs text-gray-400 mt-1">
+                      Map comments are read by the project team but not answered individually.{' '}
+                      <a
+                        href={`/embed/${projectId}/enquiry`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-brand-600 hover:underline"
+                      >
+                        Send an enquiry
+                      </a>{' '}
+                      if you would like a reply.
+                    </p>
+                  )}
                 </div>
 
                 {issuesMode && (
@@ -1144,7 +1120,11 @@ export function EmbedExperience({
                   </div>
                 )}
 
-                {/* Submit */}
+                {/* Submit — say what is still missing, since the button gives
+                    no clue why it is greyed out. */}
+                {submitBlockedReason && !submitting && (
+                  <p id="submit-blocked-reason" className="text-xs text-gray-500 pt-2">{submitBlockedReason}</p>
+                )}
                 <div className="flex gap-3 pt-2">
                   <button
                     onClick={cancelDrawing}
@@ -1154,7 +1134,8 @@ export function EmbedExperience({
                   </button>
                   <button
                     onClick={handleSubmit}
-                    disabled={!form.comment.trim() || !form.gdprConsent || submitting || (issuesMode && (!form.name.trim() || !form.email.trim()))}
+                    disabled={Boolean(submitBlockedReason) || submitting}
+                    aria-describedby={submitBlockedReason ? 'submit-blocked-reason' : undefined}
                     className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     {submitting ? (

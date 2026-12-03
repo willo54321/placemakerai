@@ -389,8 +389,8 @@ const SECTIONS: GuideSection[] = [
         title: 'Put the map on your website',
         minRole: 'ADMIN',
         steps: [
-          'Click "Website" in the left-hand menu.',
-          'Click the copy button next to the embed code — it is one small block of code.',
+          'Click "Embed" in the left-hand menu.',
+          'Find the piece you want and click "Copy embed code" — it is one small block of code.',
           'Paste it into your website page, or simply email it to whoever manages your website. No other setup is needed on their side.',
         ],
         tip: 'Not confident with websites? Forward the code to your web team with "please add this to the consultation page" — that is genuinely all they need.',

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Copy, ExternalLink } from 'lucide-react'
 
 /**
@@ -36,6 +36,9 @@ export function EmbedCodePanel({
   dataTour?: string
 }) {
   const [copied, setCopied] = useState<boolean>(false)
+  const [copyFailed, setCopyFailed] = useState<boolean>(false)
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  const codeRef = useRef<HTMLElement>(null)
 
   const embedCode = [
     '<iframe',
@@ -49,10 +52,26 @@ export function EmbedCodePanel({
     '></iframe>',
   ].join('\n')
 
-  const copy = () => {
-    navigator.clipboard.writeText(embedCode)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(embedCode)
+      setCopyFailed(false)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // Clipboard access can be refused (permission, insecure context). Reveal
+      // the snippet and select it so it can still be copied by hand.
+      setCopyFailed(true)
+      if (detailsRef.current) detailsRef.current.open = true
+      const node = codeRef.current
+      const selection = typeof window !== 'undefined' ? window.getSelection() : null
+      if (node && selection) {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    }
   }
 
   return (
@@ -82,12 +101,19 @@ export function EmbedCodePanel({
         )}
       </div>
       {enabled && (
-        <details className="mt-3">
-          <summary className="text-sm text-slate-600 cursor-pointer hover:underline">Show embed code</summary>
-          <pre className="mt-2 bg-slate-900 text-slate-100 text-xs p-3 rounded-lg overflow-x-auto">
-            <code>{embedCode}</code>
-          </pre>
-        </details>
+        <>
+          {copyFailed && (
+            <p className="text-sm text-amber-600 mt-2" role="status">
+              Couldn&apos;t copy to your clipboard — the code below is selected, copy it by hand.
+            </p>
+          )}
+          <details ref={detailsRef} className="mt-3">
+            <summary className="text-sm text-slate-600 cursor-pointer hover:underline">Show embed code</summary>
+            <pre className="mt-2 bg-slate-900 text-slate-100 text-xs p-3 rounded-lg overflow-x-auto">
+              <code ref={codeRef}>{embedCode}</code>
+            </pre>
+          </details>
+        </>
       )}
     </div>
   )

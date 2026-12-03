@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useSession } from 'next-auth/react'
-import { ArrowLeft, Users, MapPin, Settings, LayoutDashboard, BarChart3, Globe, Eye, FileText, HelpCircle, Inbox, Mail, Route, HardHat, Code } from 'lucide-react'
+import { ArrowLeft, Users, MapPin, Settings, LayoutDashboard, BarChart3, Globe, Eye, FileText, HelpCircle, Inbox, Mail, HardHat, Code } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useState, Suspense, use, useCallback } from 'react';
@@ -44,10 +44,6 @@ const TOUR_COPY: Record<Tab, { title: string; body: string }> = {
   website: {
     title: 'Your website embed',
     body: 'Grab the embed code to put the consultation map on any website, and customise its colours and behaviour.',
-  },
-  tours: {
-    title: 'Guided tours',
-    body: 'Walk visitors through the proposals stop by stop: each stop flies the map to a view, tells part of the story, and can collect responses.',
   },
   analytics: {
     title: 'AI analytics',
@@ -112,19 +108,7 @@ const FormsTabWrapper = dynamic(() => import('./forms-wrapper').then(mod => ({ d
   )
 })
 
-const ToursTab = dynamic(() => import('./tours').then(mod => ({ default: mod.ToursTab })), {
-  ssr: false,
-  loading: () => (
-    <div className="h-full flex items-center justify-center">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-3 border-green-600 border-t-transparent rounded-full animate-spin" />
-        <span className="text-sm text-slate-500">Loading tours...</span>
-      </div>
-    </div>
-  )
-})
-
-type Tab = 'overview' | 'feedback' | 'issues' | 'forms' | 'enquiries' | 'stakeholders' | 'mailing' | 'embed' | 'website' | 'tours' | 'analytics' | 'settings' | 'howto'
+type Tab = 'overview' | 'feedback' | 'issues' | 'forms' | 'enquiries' | 'stakeholders' | 'mailing' | 'embed' | 'website' | 'analytics' | 'settings' | 'howto'
 
 // Deep-link target passed alongside a tab switch (e.g. from the activity
 // feed): jump straight to a specific pin or form response.
@@ -133,6 +117,7 @@ export type FocusItem =
   | { kind: 'response'; formId: string; responseId: string }
   | { kind: 'enquiry'; id: string }
   | { kind: 'stakeholder'; id: string }
+  | { kind: 'issue'; id: string }
 
 // Tab groups for organized navigation
 type TabGroup = {
@@ -145,7 +130,7 @@ const tabGroups: TabGroup[] = [
   { id: 'top', label: '', tabs: ['overview'] },
   { id: 'collect', label: 'Collect', tabs: ['feedback', 'issues', 'forms', 'enquiries', 'analytics'] },
   { id: 'engage', label: 'Engage', tabs: ['stakeholders', 'mailing'] },
-  { id: 'publish', label: 'Publish', tabs: ['embed', 'website', 'tours'] },
+  { id: 'publish', label: 'Publish', tabs: ['embed', 'website'] },
   { id: 'configure', label: 'Configure', tabs: ['settings'] },
   { id: 'help', label: 'Help', tabs: ['howto'] },
 ]
@@ -233,6 +218,18 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
     },
   })
 
+  // Unread count for the Enquiries badge; shares the inbox's query key so
+  // opening the tab reuses the same list.
+  const { data: enquiryList } = useQuery<{ enquiries: { read: boolean }[] }>({
+    queryKey: ['enquiries', params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/projects/${params.id}/enquiries`)
+      if (!res.ok) throw new Error('Failed to fetch enquiries')
+      return res.json()
+    },
+  })
+  const unreadEnquiryCount = enquiryList?.enquiries?.filter(e => !e.read).length || 0
+
   // User's role for this project (from API response)
   const userRole = project?._userRole as 'ADMIN' | 'CLIENT' | null
   const isAdmin = project?._isAdmin as boolean
@@ -315,7 +312,7 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
       id: 'enquiries' as Tab,
       label: 'Enquiries',
       icon: Inbox,
-      count: 0,
+      count: unreadEnquiryCount,
       adminOnly: false,
     },
     {
@@ -343,13 +340,6 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
       id: 'website' as Tab,
       label: 'Website',
       icon: Globe,
-      count: 0,
-      adminOnly: true,
-    },
-    {
-      id: 'tours' as Tab,
-      label: 'Guided Tours',
-      icon: Route,
       count: 0,
       adminOnly: true,
     },
@@ -556,7 +546,13 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
           )}
           {activeTab === 'issues' && (
             <div className="p-6">
-              <IssuesTab projectId={params.id} project={project} isAdmin={Boolean(isAdmin)} />
+              <IssuesTab
+                projectId={params.id}
+                project={project}
+                isAdmin={Boolean(isAdmin)}
+                focusIssueId={focusItem?.kind === 'issue' ? focusItem.id : null}
+                onFocusHandled={clearFocus}
+              />
             </div>
           )}
           {activeTab === 'forms' && (
@@ -575,11 +571,6 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
           {activeTab === 'website' && (
             <div className="p-6">
               <EmbedSettingsTab projectId={params.id} project={project} />
-            </div>
-          )}
-          {activeTab === 'tours' && (
-            <div className="p-6">
-              <ToursTab projectId={params.id} project={project} />
             </div>
           )}
           {activeTab === 'enquiries' && (

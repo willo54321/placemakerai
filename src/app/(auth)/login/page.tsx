@@ -8,6 +8,17 @@ import { MapPin, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react'
 
 const REMEMBER_KEY = 'placemaker-remembered-email'
 
+// NextAuth hands back whatever authorize() threw. Only its own messages are
+// safe to show verbatim — anything else (an internal failure) stays generic so
+// we never leak it or confirm which accounts exist.
+const SHOWN_ERRORS = ['Too many login attempts', 'Email and password required']
+
+function signInErrorMessage(error: string) {
+  return SHOWN_ERRORS.some((prefix) => error.startsWith(prefix))
+    ? error
+    : 'Invalid email or password'
+}
+
 export default function LoginPage() {
   const router = useRouter()
   const [email, setEmail] = useState('')
@@ -37,7 +48,7 @@ export default function LoginPage() {
       })
 
       if (result?.error) {
-        setError('Invalid email or password')
+        setError(signInErrorMessage(result.error))
       } else {
         if (rememberMe) {
           localStorage.setItem(REMEMBER_KEY, email)

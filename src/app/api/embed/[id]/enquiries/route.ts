@@ -20,7 +20,9 @@ export async function OPTIONS() {
 
 export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
-  const limited = await rateLimitResponse(request, 'embed-enquiry', 5, 60_000)
+  // Keyed on apparent IP, so one NAT covers a whole office or school — the
+  // ceiling has to leave room for more than one person per minute.
+  const limited = await rateLimitResponse(request, 'embed-enquiry', 20, 60_000)
   if (limited) return limited
 
   // Verify project exists and has embed enabled
@@ -48,7 +50,15 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
     return NextResponse.json({ error: 'Enquiries not enabled' }, { status: 403, headers: corsHeaders })
   }
 
-  const body = await request.json()
+  let body: any
+  try {
+    body = await request.json()
+  } catch {
+    body = null
+  }
+  if (!body || typeof body !== 'object') {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: corsHeaders })
+  }
 
   // Name every problem in one response so submitters don't discover the
   // contract one error at a time.

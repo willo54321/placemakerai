@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db'
 import { authorizeProject } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
+import { resolutionUpdate } from './resolution'
 import { NextResponse } from 'next/server'
 
 // Update pin (approve/reject)
@@ -43,14 +44,9 @@ export async function PATCH(
     updateData.approved = body.approved
   }
 
-  // Handle resolve/reopen on construction-issue reports. Reopening clears the
-  // resolution so a stale note never lingers on an open issue.
+  // Handle resolve/reopen on construction-issue reports
   if (typeof body.resolved === 'boolean') {
-    updateData.resolved = body.resolved
-    updateData.resolvedAt = body.resolved ? new Date() : null
-    updateData.resolvedNotes = body.resolved && typeof body.resolvedNotes === 'string'
-      ? body.resolvedNotes.slice(0, 2000).trim() || null
-      : null
+    Object.assign(updateData, resolutionUpdate(body, new Date()))
   }
 
   const updatedPin = await prisma.publicPin.update({

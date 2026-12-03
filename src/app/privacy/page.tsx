@@ -43,7 +43,6 @@ export default function PrivacyPolicy() {
               <li><strong>Map feedback:</strong> Comments you attach to map pins or drawn shapes, the map location you choose, and — optionally — your name</li>
               <li><strong>Form responses:</strong> Answers you submit through consultation feedback forms, which may include your name and contact details where a form asks for them</li>
               <li><strong>Enquiries:</strong> Your name, email address, and message when you submit an enquiry, plus phone number and organisation if you provide them</li>
-              <li><strong>Guided tour responses:</strong> Comments you leave at a particular stop on a guided tour, handled exactly as map feedback</li>
               <li><strong>Construction issue reports:</strong> Where a project has issue reporting enabled, your name and email address (both required, so the site team can respond to you), the issue category and location, your description, and any photo you choose to attach as evidence</li>
               <li><strong>Vote de-duplication:</strong> When you vote on a map comment, we store a hashed (one-way, irreversible) identifier derived from your connection to limit duplicate votes; we do not store your IP address itself alongside your feedback</li>
             </ul>
@@ -132,7 +131,7 @@ export default function PrivacyPolicy() {
             <h2 className="text-xl font-semibold text-slate-900 mb-4">6. Who Can See Your Data</h2>
             <ul className="list-disc pl-6 text-slate-600 space-y-2 mb-4">
               <li>
-                <strong>The public:</strong> Approved map and tour comments are publicly visible, attributed only by date. Form responses, enquiries, issue reports, mailing-list membership and engagement records are never publicly visible.
+                <strong>The public:</strong> Approved map comments are publicly visible, attributed only by date. Form responses, enquiries, issue reports, mailing-list membership and engagement records are never publicly visible.
               </li>
               <li>
                 <strong>The consultation team:</strong> The organisation running the consultation sees full submissions, including contact details.

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -82,7 +82,19 @@ interface Project {
 
 type Filter = 'all' | 'open' | 'resolved'
 
-export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; project: Project; isAdmin: boolean }) {
+export function IssuesTab({
+  projectId,
+  project,
+  isAdmin,
+  focusIssueId,
+  onFocusHandled,
+}: {
+  projectId: string
+  project: Project
+  isAdmin: boolean
+  focusIssueId?: string | null
+  onFocusHandled?: () => void
+}) {
   const queryClient = useQueryClient()
   const [filter, setFilter] = useState<Filter>('all')
   const [resolvingPinId, setResolvingPinId] = useState<string | null>(null)
@@ -95,6 +107,24 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
     document.getElementById(`issue-${pinId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     window.setTimeout(() => setHighlightedPinId(current => (current === pinId ? null : current)), 2400)
   }
+
+  // Deep link from the activity feed: scroll to the report and flash-highlight it
+  useEffect(() => {
+    if (!focusIssueId) return
+    setHighlightedPinId(focusIssueId)
+    // Defer so the list has rendered before we measure
+    const scrollTimer = setTimeout(() => {
+      document.getElementById(`issue-${focusIssueId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 100)
+    const clearTimer = setTimeout(() => {
+      setHighlightedPinId(null)
+      onFocusHandled?.()
+    }, 2500)
+    return () => {
+      clearTimeout(scrollTimer)
+      clearTimeout(clearTimer)
+    }
+  }, [focusIssueId, onFocusHandled])
 
   const updatePin = useMutation({
     mutationFn: async ({ pinId, ...data }: { pinId: string; resolved?: boolean; resolvedNotes?: string }) => {
@@ -131,12 +161,19 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
     },
   })
 
-  const issues = (project.publicPins || []).filter(pin => pin.mode === 'issues')
+  // Memoised because IssuesMap refits its bounds whenever the plotted set
+  // changes — recomputing on every render would yank the map away from the
+  // admin mid-keystroke while they write a resolution note.
+  const issues = useMemo(
+    () => (project.publicPins || []).filter(pin => pin.mode === 'issues'),
+    [project.publicPins]
+  )
   const openCount = issues.filter(i => !i.resolved).length
   const resolvedCount = issues.length - openCount
 
-  const visibleIssues = issues.filter(pin =>
-    filter === 'all' ? true : filter === 'open' ? !pin.resolved : pin.resolved
+  const visibleIssues = useMemo(
+    () => issues.filter(pin => (filter === 'all' ? true : filter === 'open' ? !pin.resolved : pin.resolved)),
+    [issues, filter]
   )
 
   const categoryStats = issues.reduce((acc, pin) => {
@@ -261,7 +298,7 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
             {issues.length === 0 && (
               <p className="text-sm text-slate-400 mt-1">
                 {project.issuesEnabled && project.embedEnabled
-                  ? 'Share the embed code to start collecting issue reports'
+                  ? 'Add the issues embed to your site (Embed tab) to start collecting reports'
                   : 'Enable issue reporting in Website settings first'}
               </p>
             )}
@@ -316,9 +353,11 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
                         </a>
                       )}
                       {pin.resolvedNotes && (
-                        <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded-lg">
-                          <p className="text-xs font-medium text-green-700 mb-1">Resolution notes</p>
-                          <p className="text-sm text-green-800 whitespace-pre-wrap">{pin.resolvedNotes}</p>
+                        <div className={`mt-2 p-2 rounded-lg border ${pin.resolved ? 'bg-green-50 border-green-200' : 'bg-slate-50 border-slate-200'}`}>
+                          <p className={`text-xs font-medium mb-1 ${pin.resolved ? 'text-green-700' : 'text-slate-500'}`}>
+                            {pin.resolved ? 'Resolution notes' : 'Previous resolution notes'}
+                          </p>
+                          <p className={`text-sm whitespace-pre-wrap ${pin.resolved ? 'text-green-800' : 'text-slate-700'}`}>{pin.resolvedNotes}</p>
                         </div>
                       )}
                       <div className="flex items-center gap-4 mt-2 text-xs text-slate-400">
@@ -367,7 +406,7 @@ export function IssuesTab({ projectId, project, isAdmin }: { projectId: string; 
                       <div className="flex flex-col gap-1">
                         {!pin.resolved && resolvingPinId !== pin.id && (
                           <button
-                            onClick={() => setResolvingPinId(pin.id)}
+                            onClick={() => { setResolvingPinId(pin.id); setResolveNotes(pin.resolvedNotes || '') }}
                             className="p-2 text-green-600 hover:bg-green-50 rounded-lg"
                             title="Resolve issue"
                           >

@@ -15,7 +15,7 @@ const PILLARS = [
     icon: MessagesSquare,
     title: 'Engage your communities',
     lead: 'Help people understand your proposals and have their say.',
-    body: 'Offer interactive maps, surveys, guided tours and enquiry forms, with every response collected in one place.',
+    body: 'Offer interactive maps, surveys and enquiry forms, with every response collected in one place.',
   },
   {
     n: '3',

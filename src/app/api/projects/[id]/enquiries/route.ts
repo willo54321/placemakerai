@@ -9,6 +9,7 @@ import { parseCopiedRecipients, withSignature } from '@/lib/email-compose'
 import { logAudit } from '@/lib/audit'
 import { captureEmailEvents } from '@/lib/engagement-ai'
 import { hasStoredFirstMessage, messageEvent } from '@/lib/stakeholder-email-log'
+import { byLatestActivity } from './order'
 
 // GET - List a project's enquiries for the desk inbox. Read access (CLIENT) is
 // enough to view; mutations live on the per-enquiry route and require ADMIN.
@@ -52,6 +53,8 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
       createdAt: enquiry.createdAt,
     }
   })
+
+  rows.sort(byLatestActivity)
 
   return NextResponse.json({ enquiries: rows })
 }

@@ -4,7 +4,7 @@
  *
  * 1. "Untypical demo" (untypical-demo): two map comments awaiting
  *    moderation, one approved resident-drawn area, a construction feedback
- *    survey form, a three-stop site tour, and a team reply plus resident
+ *    survey form, and a team reply plus resident
  *    follow-up on the residents' association formal complaint. All
  *    fictional, like the base seed (seed-untypical.ts).
  * 2. "Sunnica Energy Farm" (matched by name, if it exists): eight
@@ -62,19 +62,6 @@ async function untypicalExtras() {
     ] } })
   }
 
-  const tourName = 'Walk the Phase 2 site'
-  if (!(await prisma.tour.findFirst({ where: { projectId: UNTYPICAL, name: tourName } }))) {
-    await prisma.tour.create({ data: { projectId: UNTYPICAL, name: tourName, active: true,
-      description: 'What is changing at the three places residents raised most.',
-      stops: { create: [
-        { order: 0, title: 'Milton Road site entrance', latitude: 52.3008, longitude: -0.669, zoom: 17,
-          description: 'All construction traffic uses this entrance. The wheel wash has moved to the site exit, and a road sweeper now cleans this stretch of Milton Road twice a day.' },
-        { order: 1, title: 'Orchard Close boundary', latitude: 52.3056, longitude: -0.664, zoom: 17,
-          description: 'Homes on Orchard Close back directly onto the works. Piling does not start before 8am, and the first rig start is checked and logged every morning.' },
-        { order: 2, title: 'St Luke’s school corner', latitude: 52.3002, longitude: -0.6612, zoom: 17,
-          description: 'Deliveries are held outside 8–9am and 3–4pm on school days, with a banksman on this corner at those times.' },
-      ] } } })
-  }
 
   // Reply chain on the residents' association complaint. Stored, never sent.
   const complaint = await prisma.enquiry.findFirst({

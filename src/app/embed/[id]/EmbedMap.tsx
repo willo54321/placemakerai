@@ -5,8 +5,7 @@ import { GoogleMap, useJsApiLoader, MarkerF, OverlayView, PolygonF, PolylineF, D
 import { ThumbsUp, ThumbsDown, Lightbulb, MessageCircle, X, AlertTriangle } from 'lucide-react'
 import { RotatableOverlay } from '@/components/RotatableOverlay'
 import { OverlayStack, footprintKey } from '@/components/OverlayStack'
-import { startFlyTo } from '@/lib/fly-to'
-import { getPinIcon, createPendingPinIcon, getCategoryColor, tourStopPinUrl, planLayerIcon, planImageIcon, planImageIconPx } from '@/lib/map-pin-icons'
+import { getPinIcon, createPendingPinIcon, getCategoryColor, planLayerIcon, planImageIcon, planImageIconPx } from '@/lib/map-pin-icons'
 import { TOUR_STOP_ICON_PATHS } from '@/lib/tour-icons'
 
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''
@@ -65,19 +64,6 @@ interface Zone {
   iconScale?: number | null
 }
 
-interface HighlightGeometry {
-  type: 'Polygon'
-  coordinates: number[][][]
-}
-
-interface TourStopMarker {
-  id: string
-  latitude: number
-  longitude: number
-  title: string
-  icon?: string | null
-}
-
 interface EmbedMapProps {
   center: [number, number]
   zoom: number
@@ -93,14 +79,14 @@ interface EmbedMapProps {
   onVote: (pinId: string) => Promise<void>
   mapType: 'roadmap' | 'satellite'
   votedPins: Set<string>
-  // Guided tour: animated camera target, dimmed-outside spotlight, numbered
-  // stop markers. tourCamera drives the cinematic fly-to; `center`/`zoom`
-  // must stay constant while it is set (see the fly-to effect).
-  tourCamera?: { lat: number; lng: number; zoom: number } | null
-  highlight?: HighlightGeometry | null
-  tourStops?: TourStopMarker[]
-  activeTourStopIndex?: number | null
-  onTourStopClick?: (index: number) => void
+  // Public embed: frame the opening view on whatever shows where the site is
+  // (boundary layers, imported plans). Off when the project has a camera its
+  // admin captured — that view wins.
+  frameSite?: boolean
+  // Ring the project centre because nothing else on the map marks the site.
+  // Only ever set when the project really has coordinates, or the ring would
+  // point at the fallback centre.
+  siteRing?: boolean
   // Styling options
   hideStreetLabels?: boolean
   primaryColor?: string
@@ -171,6 +157,17 @@ function lineMidpoint(line: number[][], minLength: number): { lat: number; lng: 
   return null
 }
 
+// Grow `bounds` by every [lng, lat] position in a GeoJSON coordinates value,
+// whatever its nesting depth (point, line, polygon rings, multi-parts).
+function extendBoundsWithCoordinates(bounds: google.maps.LatLngBounds, coordinates: unknown): void {
+  if (!Array.isArray(coordinates)) return
+  if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
+    bounds.extend({ lat: coordinates[1] as number, lng: coordinates[0] as number })
+    return
+  }
+  for (const part of coordinates) extendBoundsWithCoordinates(bounds, part)
+}
+
 export interface EmbedMapHandle {
   getMapInstance: () => google.maps.Map | null
 }
@@ -190,11 +187,8 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
   onVote,
   mapType,
   votedPins,
-  tourCamera = null,
-  highlight = null,
-  tourStops = [],
-  activeTourStopIndex = null,
-  onTourStopClick,
+  frameSite = false,
+  siteRing = false,
   hideStreetLabels = false,
   primaryColor,
   issuesMode = false,
@@ -352,16 +346,30 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
     }
   }, [map, mapType])
 
-  // Cinematic fly-to. Kept OFF the `center`/`zoom` props on purpose:
-  // react-google-maps applies changed `center` props with an instant
-  // map.setCenter() in a child effect that runs *before* ours, which would
-  // snap to the target and reduce the animation to a no-op. Camera moves that
-  // should animate go through the `tourCamera` prop instead, while `center`
-  // stays constant.
+  // Frame the site once, as soon as there is something on the map that marks
+  // it. The saved camera can be a county-wide view (the project wizard lets
+  // the boundary step be skipped), which had visitors leaving feedback tens of
+  // kilometres from the site.
+  const framedRef = useRef(false)
   useEffect(() => {
-    if (!map || !tourCamera) return
-    return startFlyTo(map, tourCamera)
-  }, [map, tourCamera])
+    if (!map || !frameSite || framedRef.current) return
+    const bounds = new google.maps.LatLngBounds()
+    for (const zone of zones) {
+      const geoms = zone.geometries?.length ? zone.geometries : zone.geometry ? [zone.geometry] : []
+      for (const geom of geoms) extendBoundsWithCoordinates(bounds, geom.coordinates)
+    }
+    for (const overlay of overlays) {
+      bounds.extend({ lat: overlay.bounds[0][0], lng: overlay.bounds[0][1] })
+      bounds.extend({ lat: overlay.bounds[1][0], lng: overlay.bounds[1][1] })
+    }
+    if (bounds.isEmpty()) return
+    framedRef.current = true
+    map.fitBounds(bounds, 56)
+  }, [map, frameSite, zones, overlays])
+
+  // Nothing on the map says where the site is: ring the project centre so the
+  // view is at least anchored to a place.
+  const showSiteRing = siteRing && zones.length === 0 && overlays.length === 0
 
   // Ground overlays. Layers sharing one footprint (a plan imported layer by
   // layer) are stacked into a single canvas overlay, so the map moves one
@@ -499,9 +507,9 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
     draggableCursor: 'grab',
     draggingCursor: 'grabbing',
     maxZoom: 18,
-    // Raster maps round zoom to whole levels by default, which makes the
-    // tour fly-to's interpolated zoom step visibly. Fractional zoom renders
-    // the in-between levels so the animation is actually smooth.
+    // Raster maps round zoom to whole levels by default, which makes a
+    // zoom change step visibly. Fractional zoom renders the in-between
+    // levels so the movement is smooth.
     isFractionalZoomEnabled: true,
     styles: hideStreetLabels ? hideLabelsStyles : undefined
   }), [hideStreetLabels, pageScrolls])
@@ -638,62 +646,21 @@ const EmbedMap = forwardRef<EmbedMapHandle, EmbedMapProps>(function EmbedMap({
           onPolygonComplete={handlePolygonComplete}
         />
 
-        {/* Tour spotlight — dark overlay with a hole over the highlighted area */}
-        {highlight && highlight.coordinates && highlight.coordinates[0] && (
-          <PolygonF
-            paths={[
-              // Outer bounds covering the world (clockwise)
-              [
-                { lat: -85, lng: -180 },
-                { lat: 85, lng: -180 },
-                { lat: 85, lng: 180 },
-                { lat: -85, lng: 180 },
-              ],
-              // Inner hole - the spotlight area (counter-clockwise for hole)
-              highlight.coordinates[0].map(coord => ({
-                lat: coord[1],
-                lng: coord[0]
-              })).reverse()
-            ]}
-            options={{
-              fillColor: '#000000',
-              fillOpacity: 0.45,
-              strokeColor: primaryColor || '#F59E0B',
-              strokeWeight: 3,
-              strokeOpacity: 1,
-              clickable: false,
-              zIndex: 5
-            }}
-          />
+        {/* Site centre ring (no boundary or plan to frame) */}
+        {showSiteRing && (
+          <OverlayView position={mapCenter} mapPaneName={OverlayView.OVERLAY_LAYER}>
+            {/* The overlay's own box is 0×0, so the width has to sit on the element that is shifted by half of it. */}
+            <div className="pointer-events-none relative w-32" style={{ transform: 'translate(-50%, -50%)' }}>
+              <div
+                className="w-32 h-32 rounded-full border-[3px] border-dashed"
+                style={{ borderColor: primaryColor || '#10B981', backgroundColor: `${primaryColor || '#10B981'}1f` }}
+              />
+              <span className="absolute left-1/2 top-full -translate-x-1/2 mt-2 whitespace-nowrap rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium text-gray-700 shadow">
+                Approximate site location
+              </span>
+            </div>
+          </OverlayView>
         )}
-
-        {/* Tour stop markers — the feedback pin shape in the project colour, clickable to jump to a stop */}
-        {tourStops.map((stop, index) => {
-          const active = activeTourStopIndex === index
-          const width = active ? 52 : 44
-          return (
-            <OverlayView
-              key={`tour-stop-${stop.id}`}
-              position={{ lat: stop.latitude, lng: stop.longitude }}
-              mapPaneName={OverlayView.OVERLAY_MOUSE_TARGET}
-            >
-              <button
-                onClick={() => onTourStopClick?.(index)}
-                aria-label={`Tour stop ${index + 1}: ${stop.title}`}
-                style={{ transform: 'translate(-50%, -100%)', width, zIndex: active ? 30 : 20 }}
-                className="relative block cursor-pointer transition-all duration-200"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={tourStopPinUrl(primaryColor || '#10B981', stop.icon && TOUR_STOP_ICON_PATHS[stop.icon] ? { iconPath: TOUR_STOP_ICON_PATHS[stop.icon] } : { number: index + 1 })}
-                  alt=""
-                  draggable={false}
-                  className="block w-full h-auto select-none"
-                />
-              </button>
-            </OverlayView>
-          )
-        })}
 
         {/* Plot zones — client-drawn boundaries and plan layers, underneath feedback */}
         {zones.flatMap(zone => {

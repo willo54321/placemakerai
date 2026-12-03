@@ -3,7 +3,7 @@ import { accountEmailWhere } from '@/lib/email-identity'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
 import { prisma } from './db'
-import { rateLimit } from './rate-limit'
+import { clearRateLimit, rateLimit } from './rate-limit'
 import type { SystemRole } from '@prisma/client'
 
 // Extend the built-in session types
@@ -52,12 +52,9 @@ export const authOptions: NextAuthOptions = {
         // stuffing substantially.
         const fwd = req?.headers?.['x-forwarded-for']
         const ip = (typeof fwd === 'string' ? fwd.split(',')[0].trim() : '') || 'unknown'
+        const accountKey = `login-acct:${ip}:${credentials.email.toLowerCase()}`
         const perIp = rateLimit(`login-ip:${ip}`, 30, 15 * 60_000)
-        const perAccount = rateLimit(
-          `login-acct:${ip}:${credentials.email.toLowerCase()}`,
-          10,
-          15 * 60_000
-        )
+        const perAccount = rateLimit(accountKey, 10, 15 * 60_000)
         if (!perIp.ok || !perAccount.ok) {
           throw new Error('Too many login attempts. Please wait 15 minutes and try again.')
         }
@@ -75,6 +72,11 @@ export const authOptions: NextAuthOptions = {
         if (!isValid) {
           throw new Error('Invalid email or password')
         }
+
+        // Only failures should count towards the lockout, so release the
+        // account bucket this attempt consumed now the password has checked
+        // out. The per-IP bucket still counts every attempt.
+        clearRateLimit(accountKey)
 
         // Record the successful sign-in for the admin users list. Kept off the
         // critical path — a failed stamp must never block a valid login.

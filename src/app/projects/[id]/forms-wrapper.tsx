@@ -58,12 +58,7 @@ export function FormsTabWrapper({
             <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
               <FileText size={20} className="text-blue-600" />
             </div>
-            <div>
-              <h2 className="font-semibold text-gray-900">Form Submissions</h2>
-              <p className="text-sm text-gray-600">
-                Create forms in Placemaker or submit from external websites
-              </p>
-            </div>
+            <h2 className="font-semibold text-gray-900">Form Submissions</h2>
           </div>
           {project.embedEnabled && (
             <button

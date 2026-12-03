@@ -1,6 +1,6 @@
-// Tour stop marker icons, shared by the admin editor (picker + map markers),
-// the public embed (stop markers and plan-layer icons) and the tour player
-// (stop badges).
+// Marker glyphs for the public map. Named for the guided tours they were
+// written for; that feature is gone, but the same icon set is what the plan
+// layers and the map key draw, so the module stays.
 // Paths are authored in the marker-pin coordinate space: glyphs centred on
 // (18, 16). Render standalone with viewBox="6 4 24 24".
 

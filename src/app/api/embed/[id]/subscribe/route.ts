@@ -26,7 +26,9 @@ export async function OPTIONS() {
  */
 export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
-  const limited = await rateLimitResponse(request, 'embed-subscribe', 5, 60_000)
+  // Keyed on apparent IP, so one NAT covers a whole office or school — the
+  // ceiling has to leave room for more than one person per minute.
+  const limited = await rateLimitResponse(request, 'embed-subscribe', 20, 60_000)
   if (limited) return limited
 
   const project = await prisma.project.findUnique({
@@ -89,7 +91,16 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
   })
 
   if (!subscriber) {
-    return NextResponse.json({ error: 'Failed to subscribe' }, { status: 500, headers: corsHeaders })
+    // Two signups for the same new address race on the unique constraint, and
+    // the loser gets null back. The row exists either way, so look before
+    // telling someone their signup failed.
+    const existing = await prisma.subscriber.findUnique({
+      where: { projectId_email: { projectId: params.id, email: String(body.email).trim().toLowerCase() } },
+      select: { id: true },
+    })
+    if (!existing) {
+      return NextResponse.json({ error: 'Failed to subscribe' }, { status: 500, headers: corsHeaders })
+    }
   }
 
   // Same response whether the address was new or already subscribed — the

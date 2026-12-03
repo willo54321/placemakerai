@@ -13,7 +13,7 @@ import {
   FullAnalysisResult,
   PendingAnalysis,
 } from '@/lib/ai'
-import { collectFeedback, getBoundaryGeojson } from '@/lib/collect-feedback'
+import { collectFeedback, getBoundaryGeojson, getProjectContext } from '@/lib/collect-feedback'
 import { logAudit } from '@/lib/audit'
 
 // Analysis runs through the Batch API: POST submits the run (one taxonomy call
@@ -340,11 +340,14 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
       )
     }
 
+    const project = await getProjectContext(projectId)
+
     // Small corpora run end-to-end right here: the batch queue wait would
     // dwarf the work, and a direct run completes within the request.
     if (feedbackItems.length <= SYNC_ANALYSIS_MAX_ITEMS) {
       const analysis = await runFullAnalysisSync(feedbackItems, {
         boundaryGeojson: await getBoundaryGeojson(projectId),
+        project,
       })
 
       await logAudit({
@@ -383,7 +386,7 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
 
     // Submit the run: taxonomy call + batch submission. The previous result
     // stays in `data` so the UI can keep showing it while the new run cooks.
-    const pending = await startFullAnalysis(feedbackItems)
+    const pending = await startFullAnalysis(feedbackItems, { project })
 
     await logAudit({
       projectId,

@@ -6,6 +6,14 @@ import {
   type CrossTab,
 } from '@/lib/cross-reference'
 import { clusterResponses } from './campaign-detection'
+import {
+  buildSummaryFacts,
+  chunkForClassification,
+  describeProposal,
+  formatSummaryEvidence,
+  selectSummaryEvidence,
+  type ProjectContext,
+} from './analysis-input'
 import { areaLabel, siteContext, type SiteContext } from './spatial'
 
 // Lazy-load Anthropic client to avoid build-time errors
@@ -78,9 +86,12 @@ export interface FeedbackItem {
   createdAt: Date
 }
 
-// Each item's text is truncated before it reaches a prompt. Themes and stance
-// are almost always apparent in the opening lines, so this costs little.
-const MAX_ITEM_CHARS = 1000
+// Each item's text is capped before it reaches a prompt. The cap is a guard
+// against pasted documents and quoted email chains, set high enough (about
+// 1,300 words) that a full objection letter is read to the end: the detailed
+// responses are the ones a planning officer weighs most, and their later
+// paragraphs often raise different issues from their first.
+const MAX_ITEM_CHARS = 8000
 
 /**
  * Hard ceiling on how many responses a single analysis will classify. This is a
@@ -93,9 +104,16 @@ const MAX_ANALYSIS_ITEMS = 5000
 
 /** Responses per classification request within the batch. */
 const CLASSIFY_BATCH_SIZE = 100
+/**
+ * Text per classification request. A hundred ordinary responses sit well under
+ * this; it only bites when a request would otherwise carry several long letters.
+ */
+const CLASSIFY_BATCH_CHARS = 100_000
 
 /** Responses shown to the model when it proposes the theme list. */
 const TAXONOMY_SAMPLE_SIZE = 250
+/** Naming the themes needs breadth across responses, not the whole of each. */
+const TAXONOMY_ITEM_CHARS = 1500
 
 /** How much of a response to quote back in a report. */
 const QUOTE_CHARS = 160
@@ -161,15 +179,6 @@ function selectForAnalysis(feedbackItems: FeedbackItem[]): {
         : `Analysed an evenly spaced sample of ${selected.length} of ${chronological.length} responses.`,
     },
   }
-}
-
-/** Split into fixed-size chunks. */
-function chunk<T>(values: T[], size: number): T[][] {
-  const out: T[][] = []
-  for (let i = 0; i < values.length; i += size) {
-    out.push(values.slice(i, i + size))
-  }
-  return out
 }
 
 export interface SentimentResult {
@@ -450,11 +459,17 @@ export interface CorpusClassification {
  * is spread evenly across the consultation's full timespan, so a late campaign
  * cannot invent a theme that nobody raised in the first three weeks.
  */
-export async function discoverThemes(items: FeedbackItem[]): Promise<ThemeDefinition[]> {
+export async function discoverThemes(
+  items: FeedbackItem[],
+  project?: ProjectContext | null
+): Promise<ThemeDefinition[]> {
   if (items.length === 0) return []
 
   const sample = evenlySpacedSample(items, TAXONOMY_SAMPLE_SIZE)
-  const sampleText = sample.map((item, i) => `[${i + 1}] ${item.content}`).join('\n\n')
+  const sampleText = sample
+    .map((item, i) => `[${i + 1}] ${item.content.slice(0, TAXONOMY_ITEM_CHARS)}`)
+    .join('\n\n')
+  const proposal = describeProposal(project)
 
   const result = await analysisCall<{ themes: ThemeDefinition[] }>({
     system: `You are an expert at identifying themes in public feedback on planning and development projects.
@@ -465,7 +480,7 @@ Requirements:
 - Themes must be specific to planning and development (traffic, parking, design, environment, housing mix, safety, construction impact, and so on) rather than generic sentiment labels.
 - Themes must not overlap. Every theme needs a one-sentence description precise enough that two people sorting the same response would put it in the same place.
 - Cover the substance of what is actually raised. Do not invent themes to be comprehensive, and do not collapse genuinely distinct concerns into one broad theme.`,
-    user: `Propose themes for this consultation. This is a representative sample of the responses:\n\n${sampleText}`,
+    user: `${proposal ? `${proposal}\n\n` : ''}Propose themes for this consultation. This is a representative sample of the responses:\n\n${sampleText}`,
     schema: TAXONOMY_SCHEMA,
     effort: 'medium',
   })
@@ -481,13 +496,17 @@ Requirements:
  * The classifier's instructions: stance, theme assignment against the fixed
  * taxonomy, and the material-considerations rubric — one pass per response.
  */
-function buildClassifierSystem(taxonomy: ThemeDefinition[]): string {
+function buildClassifierSystem(
+  taxonomy: ThemeDefinition[],
+  project?: ProjectContext | null
+): string {
   const taxonomyText = taxonomy
     .map((theme, i) => `${i + 1}. ${theme.name} — ${theme.description}`)
     .join('\n')
+  const proposal = describeProposal(project)
 
   return `You are an expert at analysing public consultation responses on UK planning and development projects.
-
+${proposal ? `\n${proposal}\n` : ''}
 For each response, decide four things. Use the number in brackets as the response's id, and return exactly one result per response.
 
 STANCE — positive if it supports or praises, negative if it opposes or raises concerns, neutral if it only asks a question or gives information. Judge the response's position on the proposal, not the tone of its language: a politely worded objection is negative.
@@ -594,6 +613,11 @@ export interface PendingAnalysis {
     /** Ids scanned for paraphrased variants, in bracket-number order. */
     unclusteredIds: string[]
   }
+  /**
+   * The proposal as the classifier was told it, kept so the summary is written
+   * against the same description. Absent on runs submitted before the field.
+   */
+  project?: ProjectContext | null
   startedAt: string
 }
 
@@ -604,8 +628,11 @@ export interface PendingAnalysis {
  * (Opus). Returns the state needed to finalize once the batch ends —
  * typically a few minutes later.
  */
-export async function startFullAnalysis(feedbackItems: FeedbackItem[]): Promise<PendingAnalysis> {
-  const submission = await buildAnalysisSubmission(feedbackItems)
+export async function startFullAnalysis(
+  feedbackItems: FeedbackItem[],
+  options?: { project?: ProjectContext | null }
+): Promise<PendingAnalysis> {
+  const submission = await buildAnalysisSubmission(feedbackItems, options?.project)
   const batch = await getAnthropic().messages.batches.create({ requests: submission.requests })
 
   return {
@@ -614,6 +641,7 @@ export async function startFullAnalysis(feedbackItems: FeedbackItem[]): Promise<
     coverage: submission.coverage,
     chunks: submission.chunks,
     campaign: submission.campaign,
+    project: options?.project ?? null,
     startedAt: new Date().toISOString(),
   }
 }
@@ -627,15 +655,19 @@ interface AnalysisSubmission {
   campaign: PendingAnalysis['campaign']
 }
 
-async function buildAnalysisSubmission(feedbackItems: FeedbackItem[]): Promise<AnalysisSubmission> {
+async function buildAnalysisSubmission(
+  feedbackItems: FeedbackItem[],
+  project?: ProjectContext | null
+): Promise<AnalysisSubmission> {
   const { items, coverage } = selectForAnalysis(feedbackItems)
   if (items.length === 0) {
     throw new Error('No feedback to analyze')
   }
 
-  const taxonomy = await discoverThemes(items)
-  const system = buildClassifierSystem(taxonomy)
-  const batches = chunk(items, CLASSIFY_BATCH_SIZE)
+  const taxonomy = await discoverThemes(items, project)
+  const system = buildClassifierSystem(taxonomy, project)
+  const batches = chunkForClassification(items, CLASSIFY_BATCH_SIZE, CLASSIFY_BATCH_CHARS)
+  const proposal = describeProposal(project)
 
   const requests: Anthropic.Messages.BatchCreateParams['requests'] = batches.map(
     (batch, i) => ({
@@ -712,7 +744,7 @@ async function buildAnalysisSubmission(feedbackItems: FeedbackItem[]): Promise<A
         messages: [
           {
             role: 'user',
-            content: `Detected response clusters:\n\n${clusterText}\n\nUnclustered responses to scan for paraphrased variants:\n\n${unclusteredText || '(none)'}`,
+            content: `${proposal ? `${proposal}\n\n` : ''}Detected response clusters:\n\n${clusterText}\n\nUnclustered responses to scan for paraphrased variants:\n\n${unclusteredText || '(none)'}`,
           },
         ],
       },
@@ -748,9 +780,9 @@ export const SYNC_ANALYSIS_MAX_ITEMS = 25
  */
 export async function runFullAnalysisSync(
   feedbackItems: FeedbackItem[],
-  options?: { boundaryGeojson?: unknown | null }
+  options?: { boundaryGeojson?: unknown | null; project?: ProjectContext | null }
 ): Promise<FullAnalysisResult> {
-  const submission = await buildAnalysisSubmission(feedbackItems)
+  const submission = await buildAnalysisSubmission(feedbackItems, options?.project)
 
   const entries = (
     await Promise.all(
@@ -777,6 +809,7 @@ export async function runFullAnalysisSync(
     coverage: submission.coverage,
     chunks: submission.chunks,
     campaign: submission.campaign,
+    project: options?.project ?? null,
     startedAt: new Date().toISOString(),
   }
 
@@ -1131,12 +1164,16 @@ async function assembleFullAnalysis(
   )
 
   const [summary, spatialInsights] = await Promise.all([
-    generateSummary(
-      feedbackItems,
+    generateSummary({
+      feedbackCount: feedbackItems.length,
+      classification,
       sentiment,
       themes,
-      crossRef.highlights.slice(0, 8).map(describeHighlight)
-    ),
+      material: materialAnalysis,
+      campaigns: campaignAnalysis,
+      highlights: crossRef.highlights.slice(0, 8).map(describeHighlight),
+      project: pending.project,
+    }),
     generateSpatialInsights(crossRef, classification, options?.boundaryGeojson ?? null),
   ])
 
@@ -1429,56 +1466,77 @@ const SUMMARY_SCHEMA = {
   required: ['executive', 'keyFindings', 'recommendations', 'concernAreas', 'supportAreas'],
 }
 
-export async function generateSummary(
-  feedbackItems: FeedbackItem[],
-  sentiment: SentimentResult,
-  themes: ThemesResult,
+/**
+ * Write the summary from the counted results. The model is given every figure
+ * the report displays and a set of responses drawn from every theme to cite —
+ * it phrases and prioritises; it does not count.
+ */
+export async function generateSummary(input: {
+  /** Responses received, including any that were not classified. */
+  feedbackCount: number
+  classification: CorpusClassification
+  sentiment: SentimentResult
+  themes: ThemesResult
+  material: MaterialAnalysisResult
+  campaigns: CampaignAnalysisResult
   /**
    * Pre-tested cross-reference findings. Passed in as statements rather than
    * raw data so the model reports patterns that survived significance testing
    * instead of inferring its own from a sample.
    */
-  highlights: string[] = []
-): Promise<SummaryResult> {
-  if (feedbackItems.length === 0) {
-    return {
-      executive: 'No feedback has been received yet.',
-      keyFindings: [],
-      recommendations: [],
-      concernAreas: [],
-      supportAreas: [],
-    }
+  highlights?: string[]
+  project?: ProjectContext | null
+}): Promise<SummaryResult> {
+  const { classification } = input
+  const nothing = (executive: string): SummaryResult => ({
+    executive,
+    keyFindings: [],
+    recommendations: [],
+    concernAreas: [],
+    supportAreas: [],
+  })
+
+  if (input.feedbackCount === 0) return nothing('No feedback has been received yet.')
+  if (classification.assignments.length === 0) {
+    return nothing('None of the responses could be classified on this run. Run the analysis again.')
   }
 
-  const topThemes = themes.themes.slice(0, 5).map(t => `${t.name} (${t.sentiment})`).join(', ')
-  const sampleItems = feedbackItems.slice(0, 20)
-  const feedbackSample = sampleItems
-    .map((item, index) => `[#${index + 1}] ${item.content.slice(0, MAX_ITEM_CHARS)}`)
-    .join('\n---\n')
+  const evidence = selectSummaryEvidence(classification)
+  const facts = buildSummaryFacts({
+    feedbackCount: input.feedbackCount,
+    sentiment: input.sentiment,
+    themes: input.themes,
+    unthemedCount: classification.assignments.filter(a => a.themeIds.length === 0).length,
+    material: input.material,
+    campaigns: input.campaigns,
+    highlights: input.highlights ?? [],
+  })
+  const proposal = describeProposal(input.project)
 
   const summary = await analysisCall<SummaryResult>({
-    system: `You are an expert at summarizing public consultation feedback for planning projects.
-Write clear, actionable summaries that help project teams understand public sentiment.`,
-    user: `Summarize this consultation feedback.
+    system: `You are a consultation analyst writing the summary of a public consultation report for the project team behind a UK planning proposal.
 
-Total responses: ${feedbackItems.length}
-Overall sentiment: ${sentiment.overall} (score: ${sentiment.score.toFixed(2)})
-Sentiment breakdown: ${sentiment.breakdown.positive} positive, ${sentiment.breakdown.negative} negative, ${sentiment.breakdown.neutral} neutral
-Top themes: ${topThemes}
-${
-  highlights.length > 0
-    ? `\nVerified patterns (already significance-tested — treat these as established fact and do not restate them as uncertain):\n${highlights.map(h => `- ${h}`).join('\n')}\n`
-    : ''
-}
-Sample feedback:
-${feedbackSample}
+Every response has already been classified and counted. The COUNTED RESULTS you are given are exact: use those figures as they stand, and never work out a proportion from the responses you are shown — those are a small selection chosen to illustrate each theme, not a measure of how common a view is.
 
-When a specific response directly illustrates a point, cite it inline as [#n] using the bracket numbers from the sample above. Cite sparingly — at most one citation per sentence, and only numbers that appear in the sample.`,
+Stance labels: positive means the response supports the proposal; negative means it opposes it or raises concerns; neutral means it only asks a question or gives information.
+
+Write in plain British English for a reader who has not seen the responses. Say what people actually raised and what they asked for, in specifics rather than generalities. Never name or identify an individual respondent, even where a response or a template label carries a name — the summary may be published. Where organised template responses make up a notable share, say so, because a planning authority weighs them differently from individually written responses. Recommendations must each be a concrete step the project team can take in response to a finding.`,
+    user: `Summarise this consultation.
+${proposal ? `\n${proposal}\n` : ''}
+COUNTED RESULTS
+${facts}
+
+RESPONSES YOU MAY CITE
+Each is labelled with the theme it illustrates, its stance and where it came from.
+
+${formatSummaryEvidence(evidence)}
+
+When a specific response directly illustrates a point, cite it inline as [#n] using the bracket numbers above. Cite sparingly — at most one citation per sentence, and only numbers that appear above.`,
     schema: SUMMARY_SCHEMA,
     effort: 'medium',
   })
 
-  return resolveCitations(summary, sampleItems)
+  return resolveCitations(summary, evidence)
 }
 
 /**
@@ -1487,7 +1545,7 @@ When a specific response directly illustrates a point, cite it inline as [#n] us
  * the model — out-of-range or hallucinated numbers are stripped, so the UI
  * only ever links to a response that exists and informed the sentence.
  */
-function resolveCitations(summary: SummaryResult, sampleItems: FeedbackItem[]): SummaryResult {
+function resolveCitations(summary: SummaryResult, sampleItems: Array<{ id: string }>): SummaryResult {
   const resolve = (text: string) =>
     text
       .replace(/\s*\[#(\d+)\]/g, (_match, n: string) => {

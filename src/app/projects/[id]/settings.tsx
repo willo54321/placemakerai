@@ -141,6 +141,10 @@ export function SettingsTab({ projectId, project, isAdmin }: SettingsTabProps) {
               disabled={!canEdit}
               rows={3}
             />
+            <p className="text-xs text-slate-500 mt-1">
+              Say what is being proposed and where. The AI analysis reads this to judge whether a
+              response supports or objects.
+            </p>
           </div>
 
           <div>

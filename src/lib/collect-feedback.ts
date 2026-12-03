@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db'
 import { answerFields, type FormFieldDef } from '@/lib/form-fields'
 import { FeedbackItem } from '@/lib/ai'
+import type { ProjectContext } from '@/lib/analysis-input'
 
 /**
  * Gather every analysable piece of feedback for a project: approved map pins,
@@ -106,6 +107,17 @@ export async function collectFeedback(projectId: string): Promise<FeedbackItem[]
   })
 
   return feedbackItems
+}
+
+/**
+ * What the consultation is about, for the analysis prompts: stance is judged
+ * against the proposal, so the models need to be told what it is.
+ */
+export async function getProjectContext(projectId: string): Promise<ProjectContext | null> {
+  return prisma.project.findUnique({
+    where: { id: projectId },
+    select: { name: true, description: true },
+  })
 }
 
 /**

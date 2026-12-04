@@ -1,6 +1,7 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import type { StakeholderBrief, BriefRef } from '@/lib/stakeholder-brief'
+import { fitLogo, loadLogoPng } from '@/lib/project-logo'
 
 // A PlaceMaker AI–branded PDF of a stakeholder meeting brief, built in the
 // browser from the brief already on screen (no extra AI call). DM Sans and the
@@ -87,10 +88,10 @@ export async function briefPdf(brief: StakeholderBrief): Promise<Uint8Array> {
   }
   const need = (h: number) => { if (y - h < BOTTOM) newPage(false) }
 
-  const para = (text: string, font: PDFFont, size: number, color: RGB, opts: { indent?: number; gap?: number; lead?: number } = {}) => {
+  const para = (text: string, font: PDFFont, size: number, color: RGB, opts: { indent?: number; gap?: number; lead?: number; inset?: number } = {}) => {
     const indent = opts.indent ?? 0
     const lead = opts.lead ?? size * 1.45
-    for (const line of wrap(text, font, size, width - indent)) {
+    for (const line of wrap(text, font, size, width - indent - (opts.inset ?? 0))) {
       need(lead)
       page.drawText(line, { x: M + indent, y: y - size, size, font, color })
       y -= lead
@@ -100,9 +101,25 @@ export async function briefPdf(brief: StakeholderBrief): Promise<Uint8Array> {
 
   // ---- title block ----
   newPage(true)
-  para(who.name, bold, 22, C.ink, { lead: 27 })
+  // The client's logo sits top right; the name and role wrap clear of it.
+  const logo = await loadLogoPng(brief.projectLogoUrl, brief.projectId)
+  let inset = 0
+  let logoBottom = y
+  if (logo) {
+    const fit = fitLogo(logo.width, logo.height, 120, 44)
+    page.drawImage(await doc.embedPng(logo.bytes), { x: A4[0] - M - fit.width, y: y - fit.height, width: fit.width, height: fit.height })
+    inset = fit.width + 20
+    logoBottom = y - fit.height
+    // A name with a word too long to sit beside the logo starts below it instead.
+    if (who.name.split(/\s+/).some(w => bold.widthOfTextAtSize(w, 22) > width - inset)) {
+      y = logoBottom - 12
+      inset = 0
+    }
+  }
+  para(who.name, bold, 22, C.ink, { lead: 27, inset })
   const sub = [who.role, who.organization].filter(Boolean).join(' · ')
-  if (sub) para(sub, regular, 11, C.body, { lead: 16 })
+  if (sub) para(sub, regular, 11, C.body, { lead: 16, inset })
+  y = Math.min(y, logoBottom - 2)
   y -= 4
   para(`${brief.projectName} · prepared ${fmtDay(brief.generatedAt)} from ${brief.entriesRead} engagement log ${brief.entriesRead === 1 ? 'entry' : 'entries'}`, regular, 9, C.muted, { lead: 13 })
   y -= 14

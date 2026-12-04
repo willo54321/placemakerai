@@ -71,6 +71,9 @@ export type BriefRef = { kind: 'engagement'; id: string; date: string; title: st
 export type StakeholderBrief = {
   stakeholder: { name: string; role: string | null; organization: string | null; stance: string }
   projectName: string
+  projectId: string
+  /** The client logo for the PDF (see src/lib/project-logo.ts); null when none is set. */
+  projectLogoUrl: string | null
   overview: string
   raised: Array<{ text: string; refs: BriefRef[] }>
   commitments: Array<{ text: string; status: 'done' | 'outstanding' | 'unclear'; refs: BriefRef[] }>
@@ -88,7 +91,7 @@ export async function buildStakeholderBrief(projectId: string, stakeholderId: st
   const stakeholder = await prisma.stakeholder.findFirst({
     where: { id: stakeholderId, projectId },
     include: {
-      project: { select: { name: true, description: true } },
+      project: { select: { name: true, description: true, logoUrl: true } },
       engagements: { orderBy: { date: 'desc' }, take: MAX_ENTRIES },
     },
   })
@@ -174,6 +177,8 @@ export async function buildStakeholderBrief(projectId: string, stakeholderId: st
   return {
     stakeholder: { name: stakeholder.name, role: stakeholder.role, organization: stakeholder.organization, stance: stakeholder.category },
     projectName: stakeholder.project.name,
+    projectId,
+    projectLogoUrl: stakeholder.project.logoUrl,
     overview: clean(raw.overview),
     raised: cited(raw.raised.map(r => ({ text: clean(r.point), refs: resolve(r.refs) }))),
     commitments: cited(raw.commitments.map(c => ({ text: clean(c.commitment), status: c.status, refs: resolve(c.refs) }))),

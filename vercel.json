@@ -1,9 +1,15 @@
 {
-  "regions": ["lhr1"],
+  "regions": [
+    "lhr1"
+  ],
   "crons": [
     {
       "path": "/api/health",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/mailbox-sync",
+      "schedule": "0 5 * * *"
     }
   ]
 }

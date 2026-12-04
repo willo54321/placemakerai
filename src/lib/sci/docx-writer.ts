@@ -15,6 +15,8 @@ const PIC = 'http://schemas.openxmlformats.org/drawingml/2006/picture'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
 export const PAGE = { w: 11906, h: 16838, margin: 1134 } // A4, 2cm margins (twips)
+/** Padding around a logo on its white plate (points). */
+export const IMAGE_PLATE_PAD = 8
 export const CONTENT_W = PAGE.w - PAGE.margin * 2
 const EMU_PER_TWIP = 635
 
@@ -211,6 +213,27 @@ export class DocxBuilder {
       `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:nvPicPr><pic:cNvPr id="0" name="image${n}.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
       `<pic:blipFill><a:blip r:embed="rIdImg${n}" xmlns:r="${R}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
       `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
+  }
+
+  /**
+   * An image on a white plate, for placing a logo on a coloured background: a
+   * one-cell table whose padding is the plate's margin, so it renders the same
+   * in Word, Pages and Google Docs. Sizes in points; `before` is the space
+   * above in twips. Returns block XML; the caller's next paragraph sets the gap below.
+   */
+  imagePlate(png: Uint8Array, wPt: number, hPt: number, o: { before?: number } = {}): string {
+    const pad = IMAGE_PLATE_PAD * 20
+    const w = Math.round(wPt * 20) + pad * 2
+    // A table has no space-before of its own, so an empty exact-height line carries it.
+    const spacer = o.before ? `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${o.before}" w:lineRule="exact"/></w:pPr></w:p>` : ''
+    return spacer +
+      `<w:tbl><w:tblPr><w:tblW w:w="${w}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/>` +
+      `<w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="${w}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>` +
+      `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/><w:vAlign w:val="center"/></w:tcPr>` +
+      // the tiny paragraph-mark font keeps the line the height of the image
+      `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr>${this.imageRun(png, wPt, hPt)}</w:p>` +
+      `</w:tc></w:tr></w:tbl>`
   }
 
   /** Ends the cover section (full-bleed, no footer); later content uses normal margins. */

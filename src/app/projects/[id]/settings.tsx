@@ -3,9 +3,13 @@
 import { useState, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
-import { Save, Trash2, AlertTriangle, FileUp, FileText } from 'lucide-react'
+import { Save, Trash2, AlertTriangle, FileUp, FileText, ImageUp, RefreshCw, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePermissions, useProjectPermissions } from '@/hooks/usePermissions'
+import { prepareLogo } from '@/lib/project-logo'
+import { uploadImage } from '@/lib/upload-file'
+import type { MailboxRow, MailboxScope } from '@/lib/mailbox-rules'
+import { ConnectInboxModal } from './ConnectInboxModal'
 
 interface Project {
   id: string
@@ -17,6 +21,7 @@ interface Project {
   mapZoom: number | null
   embedEnabled: boolean
   emailLocalPart?: string | null
+  logoUrl?: string | null
   createdAt: string
   updatedAt: string
   _count?: {
@@ -217,6 +222,10 @@ export function SettingsTab({ projectId, project, isAdmin }: SettingsTabProps) {
         </form>
       </section>
 
+      <ClientLogoSection projectId={projectId} logoUrl={project.logoUrl ?? null} canEdit={canEdit} />
+
+      {canEdit && <ConnectedMailboxesSection projectId={projectId} />}
+
       {/* Project Info */}
       <section className="card p-6">
         <h3 className="text-lg font-semibold text-slate-900 mb-4">Project Information</h3>
@@ -356,6 +365,85 @@ const TEMPLATE_KIND_LABELS: Record<string, string> = {
   feedback: 'Feedback report',
 }
 
+// The client's logo: uploaded, redrawn as a trimmed PNG in the browser, then
+// saved on the project straight away (no Save Changes step).
+function ClientLogoSection({ projectId, logoUrl, canEdit }: { projectId: string; logoUrl: string | null; canEdit: boolean }) {
+  const queryClient = useQueryClient()
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const save = useMutation({
+    mutationFn: async (file: File | null) => {
+      const url = file ? await uploadImage(await prepareLogo(file), 'logo.png', `logos/${projectId}`) : null
+      const res = await fetch(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logoUrl: url }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error || 'Failed to save the logo')
+      return url
+    },
+    onSuccess: (url) => {
+      queryClient.invalidateQueries({ queryKey: ['project', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      toast.success(url ? 'Logo saved' : 'Logo removed')
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to save the logo'),
+    onSettled: () => { if (fileRef.current) fileRef.current.value = '' },
+  })
+
+  return (
+    <section className="card p-6">
+      <h3 className="text-lg font-semibold text-slate-900 mb-4">Client Logo</h3>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex h-20 w-48 items-center justify-center rounded-lg border border-slate-200 bg-white p-3">
+          {logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoUrl} alt="Client logo" className="max-h-full max-w-full object-contain" />
+          ) : (
+            <span className="text-sm text-slate-400">No logo</span>
+          )}
+        </div>
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={save.isPending}
+              className="btn-secondary text-sm"
+            >
+              <ImageUp size={16} aria-hidden="true" />
+              {save.isPending ? 'Saving…' : logoUrl ? 'Replace logo' : 'Upload logo'}
+            </button>
+            {logoUrl && (
+              <button
+                type="button"
+                onClick={() => save.mutate(null)}
+                disabled={save.isPending}
+                className="btn-secondary text-sm text-red-700"
+              >
+                <Trash2 size={16} aria-hidden="true" />
+                Remove
+              </button>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="hidden"
+              aria-label="Client logo file"
+              onChange={e => { const f = e.target.files?.[0]; if (f) save.mutate(f) }}
+            />
+          </div>
+        )}
+      </div>
+      <p className="text-sm text-slate-500 mt-3">
+        Appears on the project overview, the projects list, meeting brief PDFs and the SCI cover. Not shown on public embeds.
+      </p>
+    </section>
+  )
+}
+
 // Company .docx templates for branded Word exports. The newest template of
 // each kind is the one the Export Word buttons use.
 function ReportTemplatesSection({ projectId }: { projectId: string }) {
@@ -464,6 +552,257 @@ function ReportTemplatesSection({ projectId }: { projectId: string }) {
           })}
         </ul>
       )}
+    </section>
+  )
+}
+
+const MAIL_PROVIDERS = [
+  { id: 'hostinger', label: 'Hostinger', host: 'imap.hostinger.com' },
+  { id: 'gmail', label: 'Gmail / Google Workspace', host: 'imap.gmail.com' },
+  { id: 'other', label: 'Other', host: '' },
+]
+
+const MAILBOX_SCOPES: Array<{ value: MailboxScope; label: string }> = [
+  { value: 'all', label: 'Every email (from the last 3 months, and stakeholder emails from the last 12)' },
+  { value: 'stakeholders', label: 'Emails with people in the stakeholder register (from the last 12 months)' },
+]
+
+type ListedMailbox = Omit<MailboxRow, 'lastSyncAt' | 'createdAt'> & { lastSyncAt: string | null }
+
+// Project inboxes read over IMAP, so their Inbox and Sent mail is logged in
+// the enquiries inbox and the stakeholder log without CC'ing the project
+// address. Not rendered when the server can't encrypt mailbox passwords.
+function ConnectedMailboxesSection({ projectId }: { projectId: string }) {
+  const queryClient = useQueryClient()
+  const key = ['mailboxes', projectId]
+  const [provider, setProvider] = useState(MAIL_PROVIDERS[0].id)
+  const [host, setHost] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [scope, setScope] = useState<MailboxScope>('all')
+  const [connecting, setConnecting] = useState(false)
+
+  const { data } = useQuery<{ available: boolean; mailboxes: ListedMailbox[] }>({
+    queryKey: key,
+    queryFn: () => fetch(`/api/projects/${projectId}/mailboxes`).then(r => r.json()),
+    // A first sync runs after the mailbox is saved — keep looking until it lands.
+    refetchInterval: query =>
+      query.state.data?.mailboxes?.some(m => m.syncing || (!m.lastSyncAt && !m.lastError)) ? 4000 : false,
+  })
+
+  const send = async (path: string, method: string, body?: unknown) => {
+    const res = await fetch(`/api/projects/${projectId}/mailboxes${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(json.error || 'Something went wrong')
+    return json
+  }
+  const refreshLogs = () => {
+    queryClient.invalidateQueries({ queryKey: key })
+    queryClient.invalidateQueries({ queryKey: ['stakeholders', projectId] })
+    queryClient.invalidateQueries({ queryKey: ['enquiries', projectId] })
+  }
+
+  const connect = useMutation({
+    mutationFn: () => send('', 'POST', {
+      email,
+      password,
+      host: MAIL_PROVIDERS.find(p => p.id === provider)?.host || host,
+      scope,
+    }),
+    onSuccess: () => {
+      setEmail('')
+      setPassword('')
+      queryClient.invalidateQueries({ queryKey: key })
+      toast.success('Mailbox connected')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const sync = useMutation({
+    mutationFn: async () => {
+      let ingested = 0
+      let failed = 0
+      for (let round = 0; round < 6; round++) {
+        const result = await send('/sync', 'POST', { force: true })
+        ingested += result.ingested
+        failed = result.failed
+        if (!result.more) break
+      }
+      return { ingested, failed }
+    },
+    onSuccess: ({ ingested, failed }) => {
+      refreshLogs()
+      if (ingested) toast.success(`${ingested} new ${ingested === 1 ? 'email' : 'emails'} logged`)
+      if (failed) toast.error(failed === 1 ? "A mailbox couldn't be read" : `${failed} mailboxes couldn't be read`)
+      else if (!ingested) toast.success('Up to date')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const changeScope = useMutation({
+    mutationFn: (vars: { id: string; scope: MailboxScope }) => send(`/${vars.id}`, 'PATCH', { scope: vars.scope }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const remove = useMutation({
+    mutationFn: (id: string) => send(`/${id}`, 'DELETE'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: key })
+      toast.success('Mailbox disconnected')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  if (!data?.available) return null
+  const mailboxes = data.mailboxes
+
+  return (
+    <section className="card p-6">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <h3 className="text-lg font-semibold text-slate-900">Connected Mailboxes</h3>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => setConnecting(true)} className="btn-secondary text-sm">
+            <Mail size={16} aria-hidden="true" />
+            Connect a project inbox
+          </button>
+          {mailboxes.length > 0 && (
+            <button onClick={() => sync.mutate()} disabled={sync.isPending} className="btn-secondary text-sm">
+              <RefreshCw size={16} aria-hidden="true" className={sync.isPending ? 'animate-spin' : undefined} />
+              {sync.isPending ? 'Syncing…' : 'Sync now'}
+            </button>
+          )}
+        </div>
+      </div>
+      {connecting && <ConnectInboxModal projectId={projectId} onClose={() => setConnecting(false)} />}
+
+      {mailboxes.length > 0 && (
+        <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg mb-6">
+          {mailboxes.map(m => (
+            <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-900 truncate">{m.email}</p>
+                {m.connectedBy && <p className="text-xs text-slate-500">Connected by {m.connectedBy}</p>}
+                {m.lastError ? (
+                  <p className="text-xs text-red-600">{m.lastError}</p>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    {m.syncing || !m.lastSyncAt
+                      ? 'Syncing…'
+                      : `Last synced ${new Date(m.lastSyncAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={m.scope}
+                  onChange={e => changeScope.mutate({ id: m.id, scope: e.target.value as MailboxScope })}
+                  disabled={changeScope.isPending}
+                  className="p-2 border border-slate-300 rounded-lg text-sm"
+                  aria-label={`Emails logged from ${m.email}`}
+                >
+                  <option value="all">Every email</option>
+                  <option value="stakeholders">Stakeholder emails</option>
+                </select>
+                <button
+                  onClick={() => {
+                    if (confirm(`Disconnect ${m.email}? Emails already logged are kept.`)) remove.mutate(m.id)
+                  }}
+                  className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
+                  aria-label={`Disconnect ${m.email}`}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form
+        onSubmit={e => { e.preventDefault(); connect.mutate() }}
+        className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+      >
+        <div>
+          <label htmlFor="mailbox-provider" className="label">Email provider</label>
+          <select
+            id="mailbox-provider"
+            value={provider}
+            onChange={e => setProvider(e.target.value)}
+            className="input w-full"
+          >
+            {MAIL_PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </div>
+        {provider === 'other' ? (
+          <div>
+            <label htmlFor="mailbox-host" className="label">IMAP server</label>
+            <input
+              id="mailbox-host"
+              value={host}
+              onChange={e => setHost(e.target.value)}
+              className="input w-full"
+              placeholder="imap.example.com"
+              autoComplete="off"
+              required
+            />
+          </div>
+        ) : <div className="hidden sm:block" />}
+        <div>
+          <label htmlFor="mailbox-email" className="label">Email address</label>
+          <input
+            id="mailbox-email"
+            type="email"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            className="input w-full"
+            autoComplete="off"
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="mailbox-password" className="label">Password</label>
+          <input
+            id="mailbox-password"
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            className="input w-full"
+            autoComplete="new-password"
+            required
+          />
+          {provider === 'gmail' && (
+            <p className="text-xs text-slate-500 mt-1">
+              Google needs an app password here, not the account password.
+            </p>
+          )}
+        </div>
+        <fieldset className="sm:col-span-2">
+          <legend className="label">Emails to log</legend>
+          <div className="space-y-1.5">
+            {MAILBOX_SCOPES.map(option => (
+              <label key={option.value} className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="radio"
+                  name="mailbox-scope"
+                  checked={scope === option.value}
+                  onChange={() => setScope(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="sm:col-span-2">
+          <button type="submit" disabled={connect.isPending} className="btn-primary">
+            {connect.isPending ? 'Checking sign-in…' : 'Connect mailbox'}
+          </button>
+        </div>
+      </form>
     </section>
   )
 }

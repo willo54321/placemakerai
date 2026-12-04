@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db'
-import { logAudit } from '@/lib/audit'
+import { logAudit, type AuditActor } from '@/lib/audit'
 import { lookupRepresentatives, Representative } from '@/lib/representatives'
 
 export interface ImportSummary {
@@ -20,7 +20,9 @@ export interface ImportSummary {
  * safe to run on creation and again from the Stakeholders tab.
  */
 export async function importRepresentativesForProject(
-  projectId: string
+  projectId: string,
+  // Set by the Claude connector, which has no session for the audit entry.
+  via?: { actor: AuditActor }
 ): Promise<ImportSummary | null> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -90,7 +92,9 @@ export async function importRepresentativesForProject(
       skipped,
       constituency: result.constituency,
       district: result.district,
+      ...(via ? { via: 'connector' } : {}),
     },
+    actor: via?.actor,
   })
 
   return {

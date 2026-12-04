@@ -1,7 +1,9 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { prisma } from '@/lib/db'
 import { authorizeProject } from '@/lib/api-auth'
 import { importRepresentativesForProject } from '@/lib/import-representatives'
+import { summariseEmailEngagements } from '@/lib/engagement-ai'
+import { rescanProjectMailboxes, syncProjectMailboxes } from '@/lib/mailbox-sync'
 
 // External lookups (postcodes.io, Parliament, ModernGov) can be slow.
 export const maxDuration = 60
@@ -34,6 +36,15 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
       { status: 502 }
     )
   }
+
+  // Much of a connected mailbox's history is only kept where someone in the
+  // register is on it, so have the next sync look back for correspondence
+  // with the new entries.
+  await rescanProjectMailboxes(params.id)
+  after(async () => {
+    const result = await syncProjectMailboxes(params.id, { budgetMs: 25_000 })
+    await summariseEmailEngagements({ ids: result.pending })
+  })
 
   return NextResponse.json(summary)
 }

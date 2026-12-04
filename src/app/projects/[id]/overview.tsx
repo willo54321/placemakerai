@@ -208,10 +208,24 @@ export function OverviewTab({ project, onNavigate }: OverviewTabProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">Project Overview</h2>
-      </div>
+      {/* Header: with a client logo, the logo sits beside the project name */}
+      {project.logoUrl ? (
+        <div className="flex items-center gap-5 rounded-xl border border-slate-200 bg-white px-5 py-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={project.logoUrl} alt="Client logo" className="h-9 max-w-[160px] shrink-0 object-contain" />
+          <div className="w-px self-stretch bg-slate-200" aria-hidden="true" />
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-semibold text-slate-900">{project.name}</h2>
+            {project.description && (
+              <p className="mt-0.5 truncate text-sm text-slate-500">{project.description}</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Project Overview</h2>
+        </div>
+      )}
 
       {/* Status Banner */}
       <div className={`rounded-xl p-4 flex items-center justify-between ${

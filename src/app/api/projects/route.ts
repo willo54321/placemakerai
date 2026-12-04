@@ -58,6 +58,7 @@ export async function GET() {
       longitude: number | null
       mapZoom: number | null
       embedEnabled: boolean
+      logoUrl: string | null
       createdAt: Date
       updatedAt: Date
       _count: { feedbackForms: number; publicPins: number; enquiries: number }
@@ -104,6 +105,7 @@ export async function GET() {
         latitude: p.latitude,
         longitude: p.longitude,
         embedEnabled: p.embedEnabled,
+        logoUrl: p.logoUrl,
         stats: {
           mapComments: p._count.publicPins,
           forms: p._count.feedbackForms,

@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchJson } from '@/lib/fetch-json'
+import { useMailboxSync } from '@/hooks/useMailboxSync'
 import { Spinner } from '@/components/Spinner'
 import { ApiEndpointPanel } from '@/components/ApiEndpointPanel'
 import { ModalShell } from '@/components/ModalShell'
@@ -26,6 +27,7 @@ interface EnquiryRow {
   read: boolean
   assigneeId: string | null
   channel: 'form' | 'email' | 'outbound' | 'copied'
+  fromInbox: boolean
   replyCount: number
   lastActivityAt: string
   createdAt: string
@@ -134,6 +136,7 @@ export function EnquiriesTab({
   onOpenStakeholder?: (stakeholderId: string) => void
 }) {
   const queryClient = useQueryClient()
+  useMailboxSync(projectId)
   const [statusFilter, setStatusFilter] = useState<'all' | EnquiryStatus>('all')
   const [unreadOnly, setUnreadOnly] = useState(false)
   // The tab mounts fresh on each visit, so a deep link just seeds the selection.
@@ -381,7 +384,9 @@ export function EnquiriesTab({
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-medium">Sent by team</span>
                       )}
                       {row.channel === 'copied' && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-medium">Copied in</span>
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-medium">
+                          {row.fromInbox ? 'Project inbox' : 'Copied in'}
+                        </span>
                       )}
                     </div>
                   </button>

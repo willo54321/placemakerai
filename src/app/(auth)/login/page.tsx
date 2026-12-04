@@ -13,6 +13,13 @@ const REMEMBER_KEY = 'placemaker-remembered-email'
 // we never leak it or confirm which accounts exist.
 const SHOWN_ERRORS = ['Too many login attempts', 'Email and password required']
 
+// Signing in part-way through connecting Claude goes back to that approval
+// page. Nothing else is honoured: a callbackUrl is whatever the link says.
+function afterSignIn() {
+  const back = new URLSearchParams(window.location.search).get('callbackUrl')
+  return back && back.startsWith('/oauth/authorize?') ? back : '/projects'
+}
+
 function signInErrorMessage(error: string) {
   return SHOWN_ERRORS.some((prefix) => error.startsWith(prefix))
     ? error
@@ -55,7 +62,7 @@ export default function LoginPage() {
         } else {
           localStorage.removeItem(REMEMBER_KEY)
         }
-        router.push('/projects')
+        router.push(afterSignIn())
       }
     } catch {
       setError('An error occurred. Please try again.')

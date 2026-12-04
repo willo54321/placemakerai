@@ -18,6 +18,7 @@ interface Project {
   latitude: number | null
   longitude: number | null
   embedEnabled: boolean
+  logoUrl: string | null
   stats: {
     mapComments: number
     forms: number
@@ -203,6 +204,12 @@ export default function ProjectsPage() {
                       <span className={`w-1.5 h-1.5 rounded-full ${STATUS_STYLES[project.status].dot}`} />
                       {STATUS_STYLES[project.status].label}
                     </span>
+                    {project.logoUrl && (
+                      <span className="absolute bottom-3 left-3 flex max-w-[60%] rounded-lg bg-white px-2.5 py-1.5 shadow-sm">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={project.logoUrl} alt="Client logo" className="h-8 max-w-full object-contain" />
+                      </span>
+                    )}
 
                     {canDeleteProject && (
                       deleteConfirm === project.id ? (

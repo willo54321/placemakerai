@@ -8,6 +8,7 @@ import { getProjectReplyAddress, inboundEmailEnabled } from '@/lib/email-identit
 import { parseCopiedRecipients, withSignature } from '@/lib/email-compose'
 import { logAudit } from '@/lib/audit'
 import { captureEmailEvents } from '@/lib/engagement-ai'
+import { MAILBOX_EXTERNAL_ID_PREFIX } from '@/lib/mailbox-rules'
 import { hasStoredFirstMessage, messageEvent } from '@/lib/stakeholder-email-log'
 import { byLatestActivity } from './order'
 
@@ -34,6 +35,20 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     },
   })
 
+  // Logged threads holding an email read from a connected inbox. Nobody copied
+  // the project in on those, so the list names the inbox instead.
+  const fromInbox = new Set(
+    (
+      await prisma.enquiryMessage.groupBy({
+        by: ['enquiryId'],
+        where: {
+          externalId: { startsWith: MAILBOX_EXTERNAL_ID_PREFIX },
+          enquiry: { projectId: params.id, channel: 'copied' },
+        },
+      })
+    ).map(row => row.enquiryId)
+  )
+
   const rows = enquiries.map(enquiry => {
     const latest = enquiry.messages[0]
     return {
@@ -47,6 +62,7 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
       read: enquiry.read,
       assigneeId: enquiry.assigneeId,
       channel: enquiry.channel as 'form' | 'email' | 'outbound' | 'copied',
+      fromInbox: fromInbox.has(enquiry.id),
       // A team-started or copied thread's first message is the email itself, not a reply.
       replyCount: enquiry._count.messages - (hasStoredFirstMessage(enquiry.channel) ? 1 : 0),
       lastActivityAt: latest?.createdAt ?? enquiry.createdAt,

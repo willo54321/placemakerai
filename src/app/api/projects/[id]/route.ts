@@ -5,6 +5,7 @@ import { getAuth } from '@/lib/auth'
 import { canAccessProject } from '@/lib/permissions'
 import { logAudit } from '@/lib/audit'
 import { getSenderDomain, isValidEmailLocalPart } from '@/lib/email-identity'
+import { isAllowedLogoUrl } from '@/lib/project-logo'
 
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -123,6 +124,16 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
       const parsed = parseMapAreas(body.mapAreas ?? [])
       if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
       updateData.mapAreas = parsed.areas
+    }
+    if ('logoUrl' in body) {
+      const raw = body.logoUrl
+      if (raw === null || raw === '') {
+        updateData.logoUrl = null
+      } else if (typeof raw === 'string' && isAllowedLogoUrl(raw, params.id)) {
+        updateData.logoUrl = raw
+      } else {
+        return NextResponse.json({ error: 'Upload the logo from project settings' }, { status: 400 })
+      }
     }
     if ('emailLocalPart' in body) {
       const raw = body.emailLocalPart

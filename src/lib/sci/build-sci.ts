@@ -3,8 +3,9 @@ import { prisma } from '@/lib/db'
 import { getAnthropic, type FullAnalysisResult } from '@/lib/ai'
 import { buildFormCharts, answerFor, type FormField } from '@/lib/form-charts'
 import { answerFields } from '@/lib/form-fields'
-import { DocxBuilder, p, h3, note, draft, table, runs, type Cell } from './docx-writer'
+import { DocxBuilder, IMAGE_PLATE_PAD, p, h3, note, draft, table, runs, type Cell } from './docx-writer'
 import { PIN_PNG_BASE64 } from './assets'
+import { fitLogo, loadLogoPng } from '@/lib/project-logo'
 
 // Statement of Community Involvement generator. Every figure, chart and table
 // comes straight from the project's records; the narrative sections are
@@ -94,7 +95,7 @@ async function writeNarrative(input: string): Promise<Narrative> {
 export type SciFonts = { regular: Uint8Array; bold: Uint8Array } | null
 
 export async function buildSci(projectId: string, fonts: SciFonts): Promise<{ buffer: Buffer; fileName: string }> {
-  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { name: true, description: true } })
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { name: true, description: true, logoUrl: true } })
   if (!project) throw new SciError('Project not found')
 
   const [pins, forms, enquiries, stakeholders, analysisRow] = await Promise.all([
@@ -153,9 +154,21 @@ export async function buildSci(projectId: string, fonts: SciFonts): Promise<{ bu
   const pin = doc.imageRun(Buffer.from(PIN_PNG_BASE64, 'base64'), 30, 30)
   const coverPara = (content: string, o: { size: number; color: string; bold?: boolean; before?: number; after?: number }) =>
     p({ text: content, size: o.size, color: o.color, bold: o.bold }, { before: o.before ?? 0, after: o.after ?? 120 })
+  // The client's logo, on a white plate above the title. The plate and the gap
+  // below it come out of the space above, so the cover's exact-height cell never overflows.
+  const TITLE_GAP = 4600
+  const LOGO_GAP = 360
+  const logo = await loadLogoPng(project.logoUrl, projectId)
+  let logoPlate = ''
+  if (logo) {
+    const fit = fitLogo(logo.width, logo.height, 150, 56)
+    const plateHeight = Math.round((fit.height + IMAGE_PLATE_PAD * 2) * 20) // twips
+    logoPlate = doc.imagePlate(logo.bytes, fit.width, fit.height, { before: TITLE_GAP - plateHeight - LOGO_GAP })
+  }
   const coverInner =
     `<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>${pin}${runs({ text: '  PlaceMaker AI', bold: true, size: 17, color: 'FFFFFF' })}</w:p>` +
-    coverPara('Statement of Community Involvement', { size: 15, color: BRAND.bright, before: 4600, after: 200 }) +
+    logoPlate +
+    coverPara('Statement of Community Involvement', { size: 15, color: BRAND.bright, before: logoPlate ? LOGO_GAP : TITLE_GAP, after: 200 }) +
     coverPara(project.name, { size: 34, color: 'FFFFFF', bold: true, after: 240 }) +
     (project.description ? coverPara(project.description, { size: 12, color: BRAND.onGreen, after: 600 }) : '') +
     coverPara(generated.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), { size: 13, color: 'FFFFFF', bold: true, after: 60 }) +

@@ -4,6 +4,7 @@ import { logAudit } from '@/lib/audit'
 import { NextResponse, after } from 'next/server'
 import { syncStakeholderEmailHistory } from '@/lib/stakeholder-email-log'
 import { summariseEmailEngagements } from '@/lib/engagement-ai'
+import { backfillAddressFromMailboxes } from '@/lib/mailbox-sync'
 
 // GET - A single stakeholder with its engagement timeline. Emails involving
 // the stakeholder's address are backfilled into the log first (idempotent),
@@ -76,6 +77,7 @@ export async function PATCH(
 
   if ('email' in data) {
     after(async () => {
+      await backfillAddressFromMailboxes(params.id, stakeholder.email)
       await syncStakeholderEmailHistory(stakeholder)
       await summariseEmailEngagements({ stakeholderId: stakeholder.id })
     })

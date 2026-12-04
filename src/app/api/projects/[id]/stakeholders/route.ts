@@ -4,6 +4,7 @@ import { logAudit } from '@/lib/audit'
 import { NextResponse, after } from 'next/server'
 import { syncStakeholderEmailHistory } from '@/lib/stakeholder-email-log'
 import { summariseEmailEngagements } from '@/lib/engagement-ai'
+import { backfillAddressFromMailboxes } from '@/lib/mailbox-sync'
 import { getSenderDomain, inboundEmailEnabled } from '@/lib/email-identity'
 
 // GET - The project's stakeholder register. Read access (CLIENT) is enough.
@@ -94,6 +95,7 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
   })
 
   after(async () => {
+    await backfillAddressFromMailboxes(params.id, stakeholder.email)
     await syncStakeholderEmailHistory(stakeholder)
     await summariseEmailEngagements({ stakeholderId: stakeholder.id })
   })

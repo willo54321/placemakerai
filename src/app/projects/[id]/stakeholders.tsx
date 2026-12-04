@@ -3,6 +3,8 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchJson } from '@/lib/fetch-json'
+import { useMailboxSync } from '@/hooks/useMailboxSync'
+import { ConnectInboxPrompt } from './ConnectInboxModal'
 import { Spinner } from '@/components/Spinner'
 import { toast } from 'sonner'
 import { StakeholderBriefPanel } from './StakeholderBrief'
@@ -188,6 +190,7 @@ export function StakeholdersTab({
   onOpenEnquiry?: (enquiryId: string) => void
 }) {
   const queryClient = useQueryClient()
+  useMailboxSync(projectId)
   const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all')
   // The tab mounts fresh on each visit, so a deep link just seeds the selection.
   const [selectedId, setSelectedId] = useState<string | null>(focusStakeholderId ?? null)
@@ -301,6 +304,8 @@ export function StakeholdersTab({
           </div>
         )}
       </div>
+
+      {isAdmin && <ConnectInboxPrompt projectId={projectId} />}
 
       {data?.logAddress && (
         <LogAddressHint address={data.logAddress} />

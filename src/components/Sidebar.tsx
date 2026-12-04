@@ -7,6 +7,7 @@ import {
   Users,
   Inbox,
   ScrollText,
+  Plug,
   LucideIcon,
 } from 'lucide-react'
 import UserMenu from './UserMenu'
@@ -25,6 +26,7 @@ const navItems: NavItem[] = [
   { label: 'Users', href: '/admin/users', icon: Users, adminOnly: true },
   { label: 'Messages', href: '/admin/messages', icon: Inbox, adminOnly: true },
   { label: 'Audit & usage', href: '/admin/audit', icon: ScrollText, adminOnly: true },
+  { label: 'Claude connector', href: '/admin/connector', icon: Plug, adminOnly: true },
 ]
 
 export function Sidebar() {

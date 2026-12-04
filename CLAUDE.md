@@ -41,6 +41,93 @@ stakeholder on the email gets it in their engagement log. Reply-alls thread by I
 against the stored `messageId` (on Enquiry and EnquiryMessage). Routing rules: `classifyNewThread`
 in `src/lib/inbound-email.ts`.
 
+**Connected mailboxes (2026-12-04):** a project can read a project inbox (a shared team mailbox
+such as info@…) over IMAP so Inbox *and* Sent are logged with no CC — Settings → Connected
+Mailboxes (`ProjectMailbox`; Hostinger/Gmail presets or any host; routes
+`api/projects/[id]/mailboxes/**`). Engine `src/lib/mailbox-sync.ts`, pure rules
+`src/lib/mailbox-rules.ts` (`planMailboxEmail`). Emails become the same `channel: 'copied'` threads +
+stakeholder engagement rows as CC logging, deduped against it by Message-ID. Per-mailbox scope:
+`stakeholders` (only emails with someone in the register) or `all` (every email that reached the
+mailbox in the last 90 days and everything arriving afterwards; older than that, only what
+`stakeholders` would keep — `scopeForEmail`, judged by arrival time against a rolling cutoff, so an
+`all` mailbox left unsynced for over 90 days keeps only stakeholder emails from the oldest part of
+the gap). Both scopes read back 365 days on the first sync, and adding a stakeholder backfills their
+earlier emails. Newsletters, auto-replies, team-only mail and mail the project address already
+received are skipped. **Read-only** — nothing in the
+mailbox is moved, flagged or deleted. Passwords are AES-256-GCM sealed (`src/lib/secret-box.ts`,
+`MAILBOX_ENCRYPTION_KEY`) and never returned by the API. The host is admin-supplied, so it must be a
+public DNS name on port 993, resolved once and connected by IP (private ranges refused);
+`MAILBOX_DEV_INSECURE=1` relaxes that outside production only (local GreenMail). Sync runs on
+opening the Stakeholders/Enquiries tab (`useMailboxSync`, 5-min staleness), "Sync now", after
+connect/scope change/stakeholder add, and a daily cron (`/api/cron/mailbox-sync`, `CRON_SECRET`
+bearer — Vercel Hobby allows one run a day). Automatic syncs leave a failing mailbox alone for
+15 minutes so a changed password can't lock the account. Microsoft 365 (no basic-auth IMAP) is
+not supported; Gmail needs an app password.
+
+**Connect a project inbox (2026-12-04):** a guided flow (`ConnectInboxModal.tsx`: address →
+password → live first sync), offered by a dismissible prompt on the Stakeholders tab (hidden once
+the project has a connected mailbox) and a "Connect a project inbox" button in Settings →
+Connected Mailboxes. **Only ever project inboxes** (explicit user decision 2026-12-04: "this
+should not be an option only ever project inboxes"): a connected mailbox is a shared inbox such as
+info@… that everyone on the project sees all of. There is no "my own inbox" option, no per-person
+mailbox and no `personal` flag — do not add one. The flow saves `scope: 'all'`: every email
+appears in the Enquiries tab for everyone with access to the project (read-only CLIENT logins
+included), and emails with a stakeholder are also added to that stakeholder's log.
+`ProjectMailbox.connectedById` only records who entered the password (Settings shows "Connected by
+…"; a reconnect keeps the original). The Settings form is the manual route to the same thing (any
+IMAP host; "Emails to log" defaults to every email, and each mailbox's scope can still be changed
+there). Emails from a connected inbox arrive as already-read `copied` threads, and replies written
+in Placemaker still go out from the project's Placemaker address, not from the connected inbox
+(sending from it — SMTP + a copy in Sent — is not built). In the Enquiries list those threads are
+badged "Project inbox"; only a thread the team CC'd the project address on says "Copied in"
+(`fromInbox` in `api/projects/[id]/enquiries`, from the mailbox prefix on `EnquiryMessage.externalId`).
+
+The flow is **Hostinger only**: `POST mailboxes/detect` reads the address's MX records
+(`mailProviderFromMx`) — Hostinger goes on to the password step; Gmail/Google Workspace and
+Microsoft 365 addresses are told they can't be connected yet and given the CC address instead.
+**Future build — Gmail / Google Workspace and Microsoft 365:** both need "Sign in with
+Google/Microsoft" (OAuth; XOAUTH2 over IMAP or the Gmail/Graph APIs) with refresh tokens stored in
+place of `passwordEnc`, a registered app on each side (Google's security review for mail-reading
+scopes; Microsoft tenant admin consent), and a branch in the detect step. Not built.
+
+**Claude connector (2026-12-04):** a remote MCP server at `/api/mcp` that Claude (desktop, web and
+mobile apps — added under Customize → Connectors → Add custom connector) uses to set up a new
+project without a browser. It exists for the project-onboarding skill
+(`~/Downloads/placemaker-project-onboarding-guide.md`, not in the repo). Eight tools —
+`create_project`, `update_project`, `add_boundary`, `import_representatives`, `invite_person`,
+`connect_inbox`, `get_project`, `list_projects` — described for Claude in
+`src/lib/connector/tools.ts`, implemented in `actions.ts` (argument checks in `args.ts`).
+**Deliberately narrow — this is what the user was promised, do not widen it without asking:**
+- It works only on projects it created: `Project.createdVia = 'connector'`, checked by `ownProject`
+  on every project-taking tool. A project made in the web app is refused (audited as
+  `connector.refused`).
+- It returns no feedback, enquiries or emails, and it deletes and removes nothing (no layer,
+  access, mailbox or project removal; no close/archive).
+- Every call is in the audit log under the person who connected it (`detail.via = 'connector'`).
+  Tool arguments are never logged: `connect_inbox` carries a mailbox password.
+
+Sign-in is OAuth (`oauth.ts` pure rules, `grants.ts` database): discovery under `/.well-known/`,
+client registration at `/api/oauth/register` (signed client ids, no table), the approval page
+`/oauth/authorize` (**super admins only**; a signed-out visitor goes through `/login`, whose
+`callbackUrl` is honoured only for `/oauth/authorize?…`), and `/api/oauth/token` (PKCE, 1-hour
+access tokens, 90-day refresh tokens that rotate; only hashes are stored, in
+`ConnectorGrant`/`ConnectorToken`). The result is handed back only to Claude's own callback
+(`https://claude.ai/api/mcp/auth_callback`, and the claude.com twin); loopback callbacks are
+accepted outside production only, so Claude Code can connect to a local dev server
+(`claude mcp add --transport http placemaker http://localhost:3002/api/mcp`) but not to the live
+site. A connection stops working as soon as its user is no longer a super admin.
+**Admin → Claude connector** (`/admin/connector`) shows the address to paste into Claude and
+lists and disconnects connections. `protocol.ts` answers the 2026-07-28 MCP revision and the older
+`initialize` ones on the same endpoint (plain JSON, no streaming, no session). In production every
+address comes from `NEXTAUTH_URL`; elsewhere from the request (`base.ts`). Client ids and approval
+tickets are signed with a key derived from `NEXTAUTH_SECRET`, so rotating it means removing and
+re-adding the connector in Claude. Limits: 20 projects and 30 invitations an hour, 50 map layers a
+project, `/api/mcp` 120 calls a minute per connection. `connect_inbox` needs Connected Mailboxes
+live (`MAILBOX_ENCRYPTION_KEY`) and takes Hostinger mailboxes only, saved with `scope: 'all'`.
+Not built: Client ID Metadata Documents (registration is dynamic only), logo and shapefile upload
+(web app). Unit tests for the pure modules sit beside them (`oauth.test.ts`, `protocol.test.ts`,
+`args.test.ts`). After a schema change restart `next dev` — it keeps the old Prisma client.
+
 **Removed 2026-11-30 — Guided tours** (explicit user decision): the authored map tours rebuilt in
 2026-09 are gone again — the Guided Tours dashboard tab, the map embed's "Take the tour" button,
 the `/embed/{projectId}/tour` route and the admin tour APIs (recoverable from git history if ever
@@ -85,6 +172,14 @@ project name at creation, editable in Settings) builds
 `"<Project Name> <localpart@EMAIL_FROM-domain>"` via `getFromAddress(project)` in `src/lib/email.ts`
 (helpers in `src/lib/email-identity.ts`). Falls back to the plain `EMAIL_FROM` platform address when
 unset. Account emails (invite/reset) always use the platform address.
+
+**Client logo (2026-12-03):** `Project.logoUrl` — uploaded in Settings → Client Logo, shown in the
+header card of the project Overview tab (beside the project name) and on the projects list cards, and placed on the meeting-brief PDF (top right) and
+the SCI cover (white plate above the title). Deliberately **not** on the public embeds (embed-first:
+the client's own site carries their brand). Whatever is uploaded (PNG/JPG/WebP/SVG) is redrawn in the
+browser as a trimmed PNG ≤ 800×400 (`prepareLogo` in `src/lib/project-logo.ts`) and stored under
+`logos/{projectId}/` on Blob; the PATCH only accepts that prefix (`isAllowedLogoUrl`, same idea as
+issue photos) because the server fetches the URL when it builds the SCI.
 
 ## Tech Stack
 
@@ -157,6 +252,9 @@ non-blocking `npm audit` on every push/PR.
 | Enquiry | Public enquiry submissions (analyzed by AI; thread + outbound replies) |
 | Subscriber | Mailing-list contact per project (consent record + unsubscribe token) |
 | Campaign | Mailing-list email (draft → immutable sent record) |
+| ProjectMailbox | Project inbox read over IMAP (sealed password, per-folder cursors, scope; `connectedById` = who connected it) — always shared with the whole project, never one person's own |
+| ConnectorGrant | One approved Claude connection (who approved it, which app, when last used, revoked or not) |
+| ConnectorToken | Hashed access and refresh tokens of a connection |
 | GeoLayer | GeoJSON boundaries |
 | ImageOverlay | Custom map image overlays |
 | MapMarker | Admin-authored map markers |
@@ -174,6 +272,9 @@ non-blocking `npm audit` on every push/PR.
 - `hasProjectPermission(projectId, permission)` - Boolean check
 
 **Public Routes (no auth):** /embed/*, /api/embed/*, /forms/*, /api/forms/*
+
+**Claude connector routes (no session):** /api/mcp takes a connector bearer token; /api/oauth/*,
+/oauth/authorize and /.well-known/* are the sign-in that issues it.
 
 ## API Patterns
 
@@ -245,6 +346,8 @@ NEXTAUTH_SECRET=       # JWT signing secret
 NEXTAUTH_URL=          # Base URL (e.g., https://placemakerai.io)
 RESEND_API_KEY=        # Email delivery (invite/reset emails)
 RESEND_WEBHOOK_SECRET= # Svix signing secret for the inbound email.received webhook (enables inbound threading)
+MAILBOX_ENCRYPTION_KEY= # Seals connected-mailbox passwords; changing or losing it means every mailbox must be reconnected
+CRON_SECRET=           # Bearer token Vercel sends to /api/cron/* (daily mailbox sync)
 ANTHROPIC_API_KEY=     # AI analysis (Claude)
 KV_REST_API_URL=          # Global rate limiting — injected by the Vercel Upstash Marketplace
 KV_REST_API_TOKEN=        # integration (Prod+Preview). UPSTASH_REDIS_REST_URL/_TOKEN also

@@ -428,6 +428,12 @@ model Project {
   // e.g. "magnaparkcorby". Derived from the name at creation, editable in Settings.
   // Null falls back to the platform EMAIL_FROM address.
   emailLocalPart        String?          @unique
+  // The client's logo, shown on the dashboard and on the brief PDF / SCI cover.
+  // Always a PNG our own upload produced (see src/lib/project-logo.ts).
+  logoUrl               String?
+  // 'connector' when Claude created the project through the connector — the
+  // only projects the connector may read or change. Null for the web app.
+  createdVia            String?
   enquiries             Enquiry[]
   feedbackForms         FeedbackForm[]
   geoLayers             GeoLayer[]
@@ -442,6 +448,7 @@ model Project {
   campaigns             Campaign[]
   tours                 Tour[]
   reportTemplates       ReportTemplate[]
+  mailboxes             ProjectMailbox[]
 }
 
 model PublicPin {
@@ -584,6 +591,8 @@ model User {
   organizationMemberships OrganizationMember[]
   sessions                Session[]
   projectAccess           ProjectAccess[]
+  connectedMailboxes      ProjectMailbox[]
+  connectorGrants         ConnectorGrant[]
 }
 
 model ProjectAccess {
@@ -607,6 +616,84 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// A project inbox Placemaker reads over IMAP (Inbox + Sent), so correspondence
+// is logged without anyone CC'ing the project address. Always a shared inbox
+// everyone on the project may read — never one person's own. Emails become 'copied'
+// enquiry threads and stakeholder engagement entries, exactly as CC'd mail
+// does (see src/lib/mailbox-sync.ts).
+// scope: 'stakeholders' (only emails with someone in the stakeholder
+// register) | 'all' (every email with someone outside the team; further back
+// than a few months, stakeholder emails only — scopeForEmail).
+// passwordEnc is AES-256-GCM ciphertext (src/lib/secret-box.ts) — the
+// password is never stored or returned in the clear.
+// cursors: { [folderPath]: { uidValidity, lastUid } } — where the next sync
+// resumes. syncStartedAt is a claim so two syncs never run at once.
+// connectedById is who connected it (shown beside the mailbox).
+model ProjectMailbox {
+  id            String    @id @default(cuid())
+  projectId     String
+  email         String
+  host          String
+  port          Int       @default(993)
+  username      String
+  passwordEnc   String
+  scope         String    @default("stakeholders")
+  cursors       Json?
+  lastSyncAt    DateTime?
+  lastError     String?
+  syncStartedAt DateTime?
+  connectedById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectedBy   User?     @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, email])
+}
+
+// The Claude connector (src/lib/connector): a super admin signs in once and
+// Claude can then set up new projects through /api/mcp. One row per approved
+// sign-in. Only SHA-256 hashes are kept — the one-time code and the tokens
+// are never stored in the clear. A grant works until it is disconnected
+// (revokedAt), its last refresh token lapses (expiresAt), or its user stops
+// being a super admin.
+model ConnectorGrant {
+  id            String           @id @default(cuid())
+  userId        String
+  clientId      String
+  clientName    String?
+  redirectUri   String
+  codeHash      String           @unique
+  codeChallenge String
+  codeExpires   DateTime
+  codeUsedAt    DateTime?
+  expiresAt     DateTime?
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokens        ConnectorToken[]
+
+  @@index([userId])
+}
+
+// kind: 'access' | 'refresh'. usedAt marks a refresh token that has been
+// exchanged for a new pair: presenting it again after a short grace period
+// disconnects the grant (a copied token is the likeliest reason).
+model ConnectorToken {
+  id        String         @id @default(cuid())
+  grantId   String
+  kind      String
+  hash      String         @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime       @default(now())
+  grant     ConnectorGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
 }
 
 // Company Word (.docx) template for branded report exports. The file bytes

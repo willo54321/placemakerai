@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { authorizeProject } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
+import { deliveryForEntry, type DeliveryView } from '@/lib/delivery-rules'
+import { refreshPendingDeliveries } from '@/lib/delivery-tracking'
 import { hasStoredFirstMessage, organisationDomain } from '@/lib/stakeholder-email-log'
 
 const VALID_STATUSES = ['new', 'open', 'closed'] as const
@@ -18,6 +20,8 @@ type ThreadEntry = {
   authorName: string | null
   authorEmail: string | null
   deliveryStatus: string
+  /** Delivery of an email sent from Placemaker; null for everything else. */
+  delivery: DeliveryView | null
   attachments: unknown
   to: string[]
   cc: string[]
@@ -34,7 +38,8 @@ async function loadEnquiry(projectId: string, enquiryId: string) {
 }
 
 // GET - A single enquiry with its full conversation thread. Read access
-// (CLIENT) is enough.
+// (CLIENT) is enough. `now` is the server's clock, which the delivery sign
+// measures an email's age against.
 export async function GET(
   request: Request,
   props: { params: Promise<{ id: string; enquiryId: string }> }
@@ -43,9 +48,16 @@ export async function GET(
   const denied = await authorizeProject(params.id, 'CLIENT')
   if (denied) return denied
 
-  const enquiry = await loadEnquiry(params.id, params.enquiryId)
+  const now = Date.now()
+  let enquiry = await loadEnquiry(params.id, params.enquiryId)
   if (!enquiry) {
     return NextResponse.json({ error: 'Enquiry not found' }, { status: 404 })
+  }
+
+  // Sent emails still waiting for a delivery report are checked with the
+  // provider; anything that changed is read back.
+  if (await refreshPendingDeliveries(enquiry.messages, now)) {
+    enquiry = (await loadEnquiry(params.id, params.enquiryId)) ?? enquiry
   }
 
   const root: ThreadEntry = {
@@ -55,6 +67,7 @@ export async function GET(
     authorName: enquiry.submitterName,
     authorEmail: enquiry.submitterEmail,
     deliveryStatus: 'delivered',
+    delivery: null,
     attachments: null,
     to: [],
     cc: [],
@@ -74,6 +87,7 @@ export async function GET(
       authorName: m.authorName,
       authorEmail: m.authorEmail,
       deliveryStatus: m.deliveryStatus,
+      delivery: deliveryForEntry(m),
       attachments: m.attachments,
       to: m.to,
       cc: m.cc,
@@ -135,6 +149,7 @@ export async function GET(
       createdAt: enquiry.createdAt,
     },
     thread,
+    now,
   })
 }
 

@@ -9,6 +9,10 @@ import {
 import { projectTeamEmails, storedMessageIds } from '@/lib/project-team'
 import { verifySvixSignature } from '@/lib/webhook-verify'
 import { logAudit } from '@/lib/audit'
+import {
+  deliveryReportFromEvent, isEnquiryEmail, isRecentEvent, type DeliveryReport,
+} from '@/lib/delivery-rules'
+import { isTrackedEmail, recordDeliveryReport, type DeliveryOutcome } from '@/lib/delivery-tracking'
 import { captureEmailEvents } from '@/lib/engagement-ai'
 import { messageEvent, submissionEvent } from '@/lib/stakeholder-email-log'
 
@@ -65,6 +69,48 @@ async function notifyProjectAdmins(args: {
 }
 
 /**
+ * Records a delivery report against the email it is about. The report can
+ * reach us before the send route has stored the email, so a fresh report on an
+ * enquiry email we don't have yet gets a 503 and Resend retries five seconds
+ * later; any other unknown email (campaigns, account emails) is acknowledged.
+ */
+async function recordDelivery(event: unknown, report: DeliveryReport) {
+  const enquiryEmail = isEnquiryEmail(event)
+  let outcome: DeliveryOutcome
+  try {
+    // Every email on the account reports here, campaigns included: one read
+    // settles the ones that aren't enquiry emails, without a transaction.
+    if (!enquiryEmail && !(await isTrackedEmail(report.providerId))) {
+      return NextResponse.json({ ok: true, skipped: 'unknown email' })
+    }
+    outcome = await recordDeliveryReport(report)
+  } catch (err) {
+    console.error('Delivery report: failed to record', report.providerId, err)
+    // 500 so Resend retries.
+    return NextResponse.json({ error: 'Record failed' }, { status: 500 })
+  }
+
+  if (outcome.result === 'unknown') {
+    if (enquiryEmail && isRecentEvent(event)) {
+      return NextResponse.json({ error: 'Email not stored yet' }, { status: 503 })
+    }
+    return NextResponse.json({ ok: true, skipped: 'unknown email' })
+  }
+
+  if (outcome.undelivered) {
+    const { projectId, enquiryId, messageId, status } = outcome.undelivered
+    await logAudit({
+      projectId,
+      action: 'enquiry.undelivered',
+      targetType: 'enquiry',
+      targetId: enquiryId,
+      detail: { messageId, status },
+    })
+  }
+  return NextResponse.json({ ok: true })
+}
+
+/**
  * Resend `email.received` webhook: routes inbound mail on the platform domain
  * into the enquiries inbox. Recipient addresses resolve by their tag —
  * `<project>+e-<threadToken>@` appends to that enquiry's thread;
@@ -75,6 +121,11 @@ async function notifyProjectAdmins(args: {
  * own mail client (see classifyNewThread). Unknown addresses are acknowledged
  * and dropped (a 200 stops Resend retrying; spam to guessed addresses must
  * not 500 the endpoint).
+ *
+ * The same endpoint takes the delivery events (`email.delivered`,
+ * `email.delivery_delayed`, `email.bounced`, `email.complained`,
+ * `email.failed`, `email.suppressed`) for emails sent from the Enquiries tab:
+ * they move the email's delivery sign (recordDelivery).
  */
 export async function POST(request: Request) {
   const secret = process.env.RESEND_WEBHOOK_SECRET
@@ -100,6 +151,8 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 })
   }
+  const report = deliveryReportFromEvent(event)
+  if (report) return recordDelivery(event, report)
   if (event.type !== 'email.received') return NextResponse.json({ ok: true })
 
   const emailId = event.data?.email_id ?? event.data?.id

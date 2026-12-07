@@ -1,4 +1,5 @@
 import { Resend } from 'resend'
+import { ENQUIRY_EMAIL_TAG } from '@/lib/delivery-rules'
 import { escapeHtml, escapeHtmlWithBreaks } from '@/lib/escape-html'
 import { getSenderDomain } from '@/lib/email-identity'
 
@@ -112,8 +113,9 @@ export async function sendSetPasswordEmail({
  * Send a staff reply to a public enquirer. Sent from the project's address on
  * the platform's verified domain (falling back to the platform address);
  * Reply-To is set to the responding admin so the enquirer's reply lands
- * straight in that person's inbox. Returns the delivery outcome so the caller
- * can record it on the EnquiryMessage.
+ * straight in that person's inbox. Returns the delivery outcome and Resend's id
+ * so the caller can record them on the EnquiryMessage; the email is tagged so
+ * its delivery reports are recognised (delivery-tracking.ts).
  *
  * kind 'new' is a thread the team started (no enquiry to reply to): the body
  * is sent as written, without the "Hi {name}" greeting or reply footer.
@@ -153,6 +155,7 @@ export async function sendEnquiryReply({
       bcc: bcc.length ? bcc : undefined,
       replyTo: replyTo || undefined,
       subject,
+      tags: [ENQUIRY_EMAIL_TAG],
       text: body,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">

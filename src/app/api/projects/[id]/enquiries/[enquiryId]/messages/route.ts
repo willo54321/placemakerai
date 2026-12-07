@@ -8,11 +8,14 @@ import { getProjectReplyAddress, inboundEmailEnabled } from '@/lib/email-identit
 import { logAudit } from '@/lib/audit'
 import { parseCopiedRecipients, withSignature } from '@/lib/email-compose'
 import { captureEmailEvents } from '@/lib/engagement-ai'
+import { deliveryForEntry } from '@/lib/delivery-rules'
+import { sentEmailFields } from '@/lib/delivery-tracking'
 import { messageEvent } from '@/lib/stakeholder-email-log'
 
 // POST - Send a staff reply to an enquiry. Creates an outbound EnquiryMessage,
 // emails the enquirer (plus any CC/BCC) with the sender's signature appended,
-// and records the delivery outcome. Requires ADMIN.
+// and records the send outcome; delivery reports update it later
+// (delivery-tracking.ts). Requires ADMIN.
 export async function POST(
   request: Request,
   props: { params: Promise<{ id: string; enquiryId: string }> }
@@ -76,8 +79,7 @@ export async function POST(
     project: enquiry.project,
   })
 
-  const deliveryStatus =
-    result.status === 'sent' ? 'sent' : result.status === 'skipped' ? 'stored' : 'failed'
+  const delivery = sentEmailFields(result, [enquiry.submitterEmail, ...copied.cc, ...copied.bcc])
 
   const message = await prisma.enquiryMessage.create({
     data: {
@@ -86,7 +88,7 @@ export async function POST(
       body: sentBody,
       authorName: user.name ?? null,
       authorEmail: user.email ?? null,
-      deliveryStatus,
+      ...delivery,
       cc: copied.cc,
       bcc: copied.bcc,
     },
@@ -107,7 +109,7 @@ export async function POST(
     action: 'enquiry.reply',
     targetType: 'enquiry',
     targetId: enquiry.id,
-    detail: { messageId: message.id, deliveryStatus, cc: copied.cc.length, bcc: copied.bcc.length },
+    detail: { messageId: message.id, deliveryStatus: delivery.deliveryStatus, cc: copied.cc.length, bcc: copied.bcc.length },
   })
 
   return NextResponse.json(
@@ -119,6 +121,7 @@ export async function POST(
         authorName: message.authorName,
         authorEmail: message.authorEmail,
         deliveryStatus: message.deliveryStatus,
+        delivery: deliveryForEntry(message),
         attachments: null,
         cc: message.cc,
         bcc: message.bcc,

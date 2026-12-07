@@ -122,33 +122,45 @@ model Enquiry {
 // rendered, so historic enquiries thread correctly with no backfill. Rows are
 // added as staff reply (outbound) or correspondents write back (inbound).
 model EnquiryMessage {
-  id             String   @id @default(cuid())
-  enquiryId      String
-  direction      String // 'inbound' | 'outbound'
-  body           String
-  authorName     String?
-  authorEmail    String?
-  // stored | queued | sent | delivered | bounced | failed. Inbound messages
-  // are always 'delivered'; outbound advances as the provider reports back.
-  deliveryStatus String   @default("stored")
-  attachments    Json? // [{ name, url, size, mime }]
+  id                 String    @id @default(cuid())
+  enquiryId          String
+  direction          String // 'inbound' | 'outbound'
+  body               String
+  authorName         String?
+  authorEmail        String?
+  // stored | unsent | sent | delayed | unconfirmed | delivered | complained |
+  // bounced | failed | suppressed. Inbound messages are always 'delivered'. An
+  // email sent from Placemaker starts at 'sent' ('unsent' when sending isn't
+  // set up, 'failed' when the send call failed) and moves on as the provider
+  // reports back (src/lib/delivery-rules.ts). 'stored' is a message that was
+  // never an email attempt.
+  deliveryStatus     String    @default("stored")
+  // Delivery tracking, set only on an email Placemaker sent itself: the
+  // provider's id for the email, where each recipient's copy has got to
+  // ([{ address, status, at?, detail?, info? }] in To, CC, BCC order) and when
+  // the provider was last asked about it directly.
+  providerId         String?
+  deliveryRecipients Json?
+  deliveryCheckedAt  DateTime?
+  attachments        Json? // [{ name, url, size, mime }]
   // Recipients other than the correspondent (staff-visible only). Replies
   // sent from Placemaker use cc/bcc; emails received via the project address
   // also record their external To/CC recipients — the project's own
   // addresses and the team's are left out.
-  to             String[] @default([])
-  cc             String[] @default([])
-  bcc            String[] @default([])
+  to                 String[]  @default([])
+  cc                 String[]  @default([])
+  bcc                String[]  @default([])
   // Resend inbound email id for received messages — unique so webhook
   // retries can't append the same reply twice. messageId is the email's
   // Message-ID header, for threading later replies by In-Reply-To/References.
-  externalId     String?  @unique
-  messageId      String?
-  createdAt      DateTime @default(now())
-  enquiry        Enquiry  @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  externalId         String?   @unique
+  messageId          String?
+  createdAt          DateTime  @default(now())
+  enquiry            Enquiry   @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
 
   @@index([enquiryId, createdAt])
   @@index([messageId])
+  @@index([providerId])
 }
 
 // A named contact/organisation the project team engages with directly — the

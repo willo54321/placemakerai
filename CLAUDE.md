@@ -128,6 +128,32 @@ Not built: Client ID Metadata Documents (registration is dynamic only), logo and
 (web app). Unit tests for the pure modules sit beside them (`oauth.test.ts`, `protocol.test.ts`,
 `args.test.ts`). After a schema change restart `next dev` — it keeps the old Prisma client.
 
+**Delivery sign (2026-12-05):** every email sent from the Enquiries tab (reply or "New email") shows
+under its bubble whether it got through — green "Delivered" only once Resend has reported, for
+**every** recipient (To, CC and BCC tracked separately), that the recipient's mail server accepted
+it; never because the send call succeeded. "Delivered" does not mean inbox rather than junk, or
+read. The send routes store Resend's id (`EnquiryMessage.providerId`) and a per-recipient list
+(`deliveryRecipients`) and tag the email `category=enquiry` (`sentEmailFields`,
+`src/lib/delivery-tracking.ts`). The status moves when Resend reports back: the same webhook as
+inbound mail (`POST /api/inbound/resend`) takes `email.delivered`, `email.delivery_delayed`,
+`email.bounced`, `email.complained`, `email.failed` and `email.suppressed` — **these events must
+be ticked on the Resend webhook** — and opening a thread looks up single-recipient emails still
+waiting (`refreshPendingDeliveries`; needs a full-access API key, a sending-only key is detected
+and lookups stop). What a report means is in `src/lib/delivery-rules.ts` (pure, imported by the UI,
+tested): reports arrive twice and out of order so a recipient only moves up and a failure sticks;
+a bounce typed Transient/General or Undetermined is how an out-of-office reply is filed, so it never
+overrides a delivery (alone it shows amber "Delivery not confirmed"; after a delay it means Resend
+gave up). A report that beats the send route to the database gets a 503 (fresh, tagged) so Resend
+retries. Every email on the account reports to this webhook, campaigns included: a report not
+tagged as an enquiry email is acknowledged after one indexed read (`isTrackedEmail`), with no
+transaction. An email that did not get through marks the thread unread, re-opens it, writes an
+`enquiry.undelivered` audit entry and puts "Not delivered" on its list row (while it is the
+thread's latest email sent from Placemaker). Statuses: `stored | unsent | sent | delayed |
+unconfirmed | delivered | complained | bounced | failed | suppressed` (`unsent` = no
+`RESEND_API_KEY`). Emails sent before this show plain "Sent"; logged copies (CC logging, connected
+mailboxes) show no sign; campaign emails are not tracked. Local testing: the Resend SDK honours
+`RESEND_BASE_URL`, so a stand-in server can play delivery reports with no real email sent.
+
 **Removed 2026-11-30 — Guided tours** (explicit user decision): the authored map tours rebuilt in
 2026-09 are gone again — the Guided Tours dashboard tab, the map embed's "Take the tour" button,
 the `/embed/{projectId}/tour` route and the admin tour APIs (recoverable from git history if ever

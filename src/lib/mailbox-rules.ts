@@ -200,7 +200,10 @@ export type MailboxEmailPlan =
  * - Auto-replies, bulk mail and newsletters aren't correspondence.
  * - Mail that was also addressed to a Placemaker address reaches the project
  *   through that address (`platformDelivers`), so it is left to that route.
- * - Mail between team members only is internal and never logged.
+ * - Mail with nobody outside the team on it is internal. A mailbox that logs
+ *   every email keeps it all the same (user decision 2026-12-07), filed under
+ *   the team member who wrote it or, for the mailbox's own sent mail, the
+ *   colleague it went to; mail the mailbox sent itself is never kept.
  * - With the 'stakeholders' scope, only emails with someone in the register
  *   on them are logged — plus replies in a thread that is already held, so a
  *   conversation doesn't lose the messages of someone copied in later.
@@ -213,6 +216,8 @@ export function planMailboxEmail(args: {
   scope: MailboxScope
   stakeholders: Set<string>
   threaded: boolean
+  /** The connected mailbox's own address. */
+  self?: string
 }): MailboxEmailPlan {
   const { meta, team, domain } = args
   const sender = meta.from
@@ -234,7 +239,12 @@ export function planMailboxEmail(args: {
   const cc = externalMailboxes(meta.cc, domain, team, [sender.email, ...to.map(r => r.email)])
   const bcc = externalMailboxes(meta.bcc, domain, team, [sender.email, ...to.map(r => r.email), ...cc.map(r => r.email)])
   const correspondent = outbound ? to[0] ?? cc[0] ?? bcc[0] : sender
-  if (!correspondent) return { skip: 'internal' }
+  if (!correspondent) {
+    const self = args.self?.trim().toLowerCase()
+    const colleague = args.scope === 'all' ? teamCorrespondent(meta, sender, box => box.email === self || onPlatform(box)) : undefined
+    if (!colleague) return { skip: 'internal' }
+    return { direction: meta.sent ? 'outbound' : 'inbound', sender, correspondent: colleague, to, cc, bcc }
+  }
 
   if (args.scope === 'stakeholders' && !args.threaded) {
     const people = [...(outbound ? [] : [sender]), ...to, ...cc, ...bcc]
@@ -244,10 +254,33 @@ export function planMailboxEmail(args: {
   return { direction: outbound ? 'outbound' : 'inbound', sender, correspondent, to, cc, bcc }
 }
 
+/**
+ * Who an email with nobody outside the team on it is filed under: the team
+ * member who wrote it, or for the mailbox's own sent mail, the first colleague
+ * it went to. None for mail the mailbox only sent itself.
+ */
+function teamCorrespondent(
+  meta: MailboxEmailMeta,
+  sender: Mailbox,
+  own: (box: Mailbox) => boolean
+): Mailbox | undefined {
+  if (!meta.sent) return own(sender) ? undefined : sender
+  return [...meta.to, ...meta.cc, ...meta.bcc].find(box => box.email.includes('@') && box.email !== sender.email && !own(box))
+}
+
+/**
+ * The rules a mailbox was read under. Cursors from older rules are dropped,
+ * so the next sync reads the history window again and picks up what those
+ * rules passed over (emails already logged are recognised and left alone).
+ * 2: every-email mailboxes keep the team's own mail (2026-12-07).
+ */
+export const CURSOR_VERSION = 2
+
 export interface FolderCursor {
   /** The folder's UIDVALIDITY when lastUid was recorded — UIDs mean nothing once it changes. */
   uidValidity: string
   lastUid: number
+  version: number
 }
 
 export type MailboxCursors = Record<string, FolderCursor>
@@ -257,8 +290,8 @@ export function readCursors(value: unknown): MailboxCursors {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return cursors
   for (const [folder, raw] of Object.entries(value as Record<string, unknown>)) {
     const c = raw as Partial<FolderCursor> | null
-    if (c && typeof c.uidValidity === 'string' && typeof c.lastUid === 'number') {
-      cursors[folder] = { uidValidity: c.uidValidity, lastUid: c.lastUid }
+    if (c && typeof c.uidValidity === 'string' && typeof c.lastUid === 'number' && c.version === CURSOR_VERSION) {
+      cursors[folder] = { uidValidity: c.uidValidity, lastUid: c.lastUid, version: CURSOR_VERSION }
     }
   }
   return cursors

@@ -52,8 +52,14 @@ mailbox in the last 90 days and everything arriving afterwards; older than that,
 `stakeholders` would keep — `scopeForEmail`, judged by arrival time against a rolling cutoff, so an
 `all` mailbox left unsynced for over 90 days keeps only stakeholder emails from the oldest part of
 the gap). Both scopes read back 365 days on the first sync, and adding a stakeholder backfills their
-earlier emails. Newsletters, auto-replies, team-only mail and mail the project address already
-received are skipped. **Read-only** — nothing in the
+earlier emails. Newsletters, auto-replies and mail the project address already received are
+skipped. Team-only mail (nobody outside the team on it — the team being the project's people, every
+super admin and the project's mailboxes) is skipped by `stakeholders` mailboxes only: since
+2026-12-07 (user decision: "remove the rule") an `all` mailbox logs it too, filed under the team
+member who wrote it, or for its own sent mail the colleague it went to; mail the mailbox only sent
+itself is never logged. Saved folder positions carry `CURSOR_VERSION` (`mailbox-rules.ts`); bump it
+when a rule change should make every mailbox re-read its history window once (emails already
+logged are recognised and left alone). **Read-only** — nothing in the
 mailbox is moved, flagged or deleted. Passwords are AES-256-GCM sealed (`src/lib/secret-box.ts`,
 `MAILBOX_ENCRYPTION_KEY`) and never returned by the API. The host is admin-supplied, so it must be a
 public DNS name on port 993, resolved once and connected by IP (private ranges refused);

@@ -6,7 +6,7 @@ import { prisma } from './db'
 import { getSenderDomain, inboundEmailEnabled } from './email-identity'
 import { htmlToText, normaliseMessageId, referencedMessageIds, type Mailbox } from './inbound-email'
 import {
-  IMAP_PORT, MAILBOX_EXTERNAL_ID_PREFIX, MAILBOX_HISTORY_DAYS, SYNC_CLAIM_TTL_MS, attachmentsFromStructure,
+  CURSOR_VERSION, IMAP_PORT, MAILBOX_EXTERNAL_ID_PREFIX, MAILBOX_HISTORY_DAYS, SYNC_CLAIM_TTL_MS, attachmentsFromStructure,
   describeMailboxError, emailDate,
   findSentFolder, isMailboxScope, isPrivateAddress, isValidMailHost, parseHeaderBlock, planMailboxEmail, readCursors,
   scopeForEmail, toSequenceSet,
@@ -244,6 +244,7 @@ async function selectCandidates(ctx: SyncContext, candidates: Candidate[]): Prom
       scope: scopeForEmail(ctx.mailbox.scope, candidate.received),
       stakeholders: ctx.stakeholders,
       threaded: candidate.refs.some(id => known.has(id)),
+      self: ctx.mailbox.email,
     })
     if (plan.skip) continue
     selected.push({ ...candidate, plan })
@@ -432,7 +433,7 @@ async function syncRound(
     // already stored are met again and skipped by their mailbox position.
     const unread = remaining.filter(email => email.folder === folder.path).map(email => email.uid)
     const lastUid = unread.length ? Math.min(folder.top, Math.min(...unread) - 1) : folder.top
-    cursors[folder.path] = { uidValidity: folder.uidValidity, lastUid }
+    cursors[folder.path] = { uidValidity: folder.uidValidity, lastUid, version: CURSOR_VERSION }
   }
   await prisma.projectMailbox.updateMany({
     where: { id: ctx.mailbox.id },

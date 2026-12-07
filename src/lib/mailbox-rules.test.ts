@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  attachmentsFromStructure, describeMailboxError, emailDate, findSentFolder, isPrivateAddress, isValidMailHost,
+  CURSOR_VERSION, attachmentsFromStructure, describeMailboxError, emailDate, findSentFolder, isPrivateAddress, isValidMailHost,
   mailboxRow, mailProviderFromMx, parseHeaderBlock, planMailboxEmail, readCursors, scopeForEmail, toSequenceSet,
   type MailboxEmailMeta,
 } from './mailbox-rules'
@@ -79,7 +79,7 @@ describe('planMailboxEmail', () => {
   const plan = (m: MailboxEmailMeta, over: Partial<Parameters<typeof planMailboxEmail>[0]> = {}) =>
     planMailboxEmail({
       meta: m, team, domain: 'placemakerai.io', platformDelivers: true, scope: 'all',
-      stakeholders: new Set(), threaded: false, ...over,
+      stakeholders: new Set(), threaded: false, self: 'team@agency.com', ...over,
     })
 
   it('logs mail received from outside as inbound from its sender', () => {
@@ -115,9 +115,34 @@ describe('planMailboxEmail', () => {
     expect(result).toMatchObject({ direction: 'outbound', correspondent: { email: 'cllr@council.gov.uk' } })
   })
 
-  it('never logs mail between team members only', () => {
-    expect(plan(meta({ from: box('colleague@agency.com') }))).toEqual({ skip: 'internal' })
-    expect(plan(meta({ sent: true, from: box('team@agency.com'), to: [box('colleague@agency.com')] }))).toEqual({ skip: 'internal' })
+  it('keeps mail between team members only when the mailbox logs every email', () => {
+    // A colleague writing to the project inbox with nobody else on it.
+    expect(plan(meta({ from: box('colleague@agency.com', 'Sam') }))).toMatchObject({
+      direction: 'inbound',
+      sender: { email: 'colleague@agency.com' },
+      correspondent: { email: 'colleague@agency.com', name: 'Sam' },
+      to: [],
+      cc: [],
+      bcc: [],
+    })
+    // The inbox writing back to that colleague, from its Sent folder.
+    expect(plan(meta({ sent: true, from: box('team@agency.com'), to: [box('colleague@agency.com')] }))).toMatchObject({
+      direction: 'outbound',
+      sender: { email: 'team@agency.com' },
+      correspondent: { email: 'colleague@agency.com' },
+    })
+  })
+
+  it('never logs mail between team members only under the stakeholders scope', () => {
+    expect(plan(meta({ from: box('colleague@agency.com') }), { scope: 'stakeholders' })).toEqual({ skip: 'internal' })
+    expect(plan(meta({ sent: true, from: box('team@agency.com'), to: [box('colleague@agency.com')] }), { scope: 'stakeholders' }))
+      .toEqual({ skip: 'internal' })
+  })
+
+  it('never logs mail the mailbox only sent itself', () => {
+    expect(plan(meta({ from: box('team@agency.com') }))).toEqual({ skip: 'internal' })
+    expect(plan(meta({ from: box('team@agency.com') }), { self: 'Team@Agency.com' })).toEqual({ skip: 'internal' })
+    expect(plan(meta({ sent: true, from: box('team@agency.com'), to: [box('team@agency.com')] }))).toEqual({ skip: 'internal' })
   })
 
   it('skips automated mail and newsletters, but not discussion lists', () => {
@@ -161,10 +186,16 @@ describe('planMailboxEmail', () => {
 
 describe('readCursors', () => {
   it('keeps well-formed cursors only', () => {
-    expect(readCursors({ INBOX: { uidValidity: '12', lastUid: 40 }, Sent: { uidValidity: 12, lastUid: 4 }, Junk: null }))
-      .toEqual({ INBOX: { uidValidity: '12', lastUid: 40 } })
+    const version = CURSOR_VERSION
+    expect(readCursors({ INBOX: { uidValidity: '12', lastUid: 40, version }, Sent: { uidValidity: 12, lastUid: 4, version }, Junk: null }))
+      .toEqual({ INBOX: { uidValidity: '12', lastUid: 40, version } })
     expect(readCursors(null)).toEqual({})
     expect(readCursors([1, 2])).toEqual({})
+  })
+
+  it('drops cursors written under older rules, so the mailbox is read again', () => {
+    expect(readCursors({ INBOX: { uidValidity: '12', lastUid: 40 } })).toEqual({})
+    expect(readCursors({ INBOX: { uidValidity: '12', lastUid: 40, version: CURSOR_VERSION - 1 } })).toEqual({})
   })
 })
 

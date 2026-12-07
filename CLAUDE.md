@@ -63,8 +63,10 @@ logged are recognised and left alone). **Read-only** — nothing in the
 mailbox is moved, flagged or deleted. Passwords are AES-256-GCM sealed (`src/lib/secret-box.ts`,
 `MAILBOX_ENCRYPTION_KEY`) and never returned by the API. The host is admin-supplied, so it must be a
 public DNS name on port 993, resolved once and connected by IP (private ranges refused);
-`MAILBOX_DEV_INSECURE=1` relaxes that outside production only (local GreenMail). Sync runs on
-opening the Stakeholders/Enquiries tab (`useMailboxSync`, 5-min staleness), "Sync now", after
+`MAILBOX_DEV_INSECURE=1` relaxes that outside production only (local GreenMail). Sync runs while
+the Stakeholders/Enquiries tab is open (`useMailboxSync`: on opening, then every minute while the
+page is in view, and on coming back into view; the server skips a mailbox read in the last 45 s,
+so it's read about once a minute however many people have the tab open — 2026-12-07), "Sync now", after
 connect/scope change/stakeholder add, and a daily cron (`/api/cron/mailbox-sync`, `CRON_SECRET`
 bearer — Vercel Hobby allows one run a day). Automatic syncs leave a failing mailbox alone for
 15 minutes so a changed password can't lock the account. Microsoft 365 (no basic-auth IMAP) is

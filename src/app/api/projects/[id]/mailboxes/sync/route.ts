@@ -8,11 +8,15 @@ import { secretBoxEnabled } from '@/lib/secret-box'
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
-/** Opening a tab only syncs mailboxes that haven't been read this recently. */
-const FRESH_FOR_MS = 5 * 60 * 1000
+/**
+ * An open tab checks every minute (useMailboxSync). Mailboxes read more
+ * recently than this are skipped, so each is read about once a minute however
+ * many people have the tab open.
+ */
+const FRESH_FOR_MS = 45 * 1000
 
-// POST - Bring the project's connected mailboxes up to date. Called when the
-// Stakeholders or Enquiries tab opens (anyone with access; recently synced
+// POST - Bring the project's connected mailboxes up to date. Called while the
+// Stakeholders or Enquiries tab is open (anyone with access; recently synced
 // mailboxes are skipped) and by "Sync now" in Settings (`force`, admins).
 // `more` means there was more mail than one request could read — call again;
 // `failed` counts mailboxes that couldn't be read (the reason is on the mailbox).

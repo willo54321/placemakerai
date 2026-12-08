@@ -97,6 +97,14 @@ describe('filters', () => {
     expect(applyFilters(fields, dated, { answers: { 3: ['4', '5'] } })).toHaveLength(2)
   })
 
+  it('filters by how the response arrived', () => {
+    const mixed = [{ ...dated[0], hardCopy: true }, { ...dated[1], hardCopy: false }, dated[2]]
+    expect(applyFilters(fields, mixed, { answers: {}, source: 'hardCopy' })).toEqual([mixed[0]])
+    expect(applyFilters(fields, mixed, { answers: {}, source: 'online' })).toEqual([mixed[1], mixed[2]])
+    expect(hasActiveFilters({ answers: {}, source: 'online' })).toBe(true)
+    expect(describeFilters({ to: '2026-10-05', answers: {}, source: 'hardCopy' }, [])).toBe('Filtered — up to 5 Oct 2026; hard copies only')
+  })
+
   it('describes active filters for exported charts', () => {
     const qs = filterQuestions(fields, dated)
     expect(describeFilters({ answers: {} }, qs)).toBeNull()

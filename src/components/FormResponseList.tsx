@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, ChevronUp, Trash2, Undo2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, FileText, Trash2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { answerFields } from '@/lib/form-fields'
 import { findRespondent } from '@/app/projects/[id]/forms/[formId]/respondent'
@@ -16,11 +16,13 @@ export interface NumberedResponse {
   /** Team work-tracking: has someone dealt with this one? */
   handled?: boolean
   handledAt?: string | null
+  /** Received on paper rather than through the online form. */
+  hardCopy?: boolean
 }
 
 /** A form's responses as expandable cards, with delete. */
 export function FormResponseList({
-  projectId, formId, fields, responses, focusResponseId,
+  projectId, formId, fields, responses, focusResponseId, canManage,
 }: {
   projectId: string
   formId: string
@@ -28,6 +30,8 @@ export function FormResponseList({
   responses: NumberedResponse[]
   /** Expand and scroll to this response (deep links from the activity feed). */
   focusResponseId?: string | null
+  /** Project admins change responses; read-only logins only view them. */
+  canManage?: boolean
 }) {
   const queryClient = useQueryClient()
   const [expandedResponse, setExpandedResponse] = useState<string | null>(focusResponseId ?? null)
@@ -70,6 +74,23 @@ export function FormResponseList({
       queryClient.invalidateQueries({ queryKey: ['form-responses', formId] })
       queryClient.invalidateQueries({ queryKey: ['project', projectId] })
       toast.success(variables.handled ? 'Marked as handled' : 'Marked as not handled')
+    },
+    onError: () => toast.error('Could not update — the response is unchanged'),
+  })
+
+  const setHardCopy = useMutation({
+    mutationFn: async ({ responseId, hardCopy }: { responseId: string; hardCopy: boolean }) => {
+      const res = await fetch(`/api/projects/${projectId}/forms/${formId}/responses/${responseId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hardCopy }),
+      })
+      if (!res.ok) throw new Error(`Failed to update: ${res.status}`)
+      return res.json()
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['form-responses', formId] })
+      toast.success(variables.hardCopy ? 'Marked as a hard copy' : 'Marked as an online response')
     },
     onError: () => toast.error('Could not update — the response is unchanged'),
   })
@@ -164,30 +185,36 @@ export function FormResponseList({
                       {email}
                     </a>
                   )}
+                  {response.hardCopy && (
+                    <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                      <FileText size={12} aria-hidden="true" /> Hard copy
+                    </span>
+                  )}
                   {response.handled && (
                     <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
                       <Check size={12} aria-hidden="true" /> Handled
                     </span>
                   )}
-                  <button
-                    onClick={() => setHandled.mutate({ responseId: response.id, handled: !response.handled })}
-                    className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200 hover:border-slate-300 pointer-events-auto"
-                  >
-                    {response.handled
-                      ? <><Undo2 size={12} aria-hidden="true" /> Mark not handled</>
-                      : <><Check size={12} aria-hidden="true" /> Mark handled</>}
-                  </button>
+                  {canManage && (
+                    <button
+                      onClick={() => setHandled.mutate({ responseId: response.id, handled: !response.handled })}
+                      className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200 hover:border-slate-300 pointer-events-auto"
+                    >
+                      {response.handled
+                        ? <><Undo2 size={12} aria-hidden="true" /> Mark not handled</>
+                        : <><Check size={12} aria-hidden="true" /> Mark handled</>}
+                    </button>
+                  )}
                 </div>
 
-                {/* Date */}
+                {/* Date — a hard copy has the day it was received, not a time */}
                 <p className="text-xs text-slate-400 mt-0.5">
                   {new Date(response.submittedAt).toLocaleDateString('en-GB', {
                     weekday: 'short',
                     day: 'numeric',
                     month: 'short',
                     year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit'
+                    ...(response.hardCopy ? {} : { hour: '2-digit', minute: '2-digit' }),
                   })}
                 </p>
 
@@ -254,20 +281,32 @@ export function FormResponseList({
                       )
                     })}
                 </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
-                  <button
-                    onClick={() => {
-                      if (confirm('Permanently delete this response?\n\nIt will be removed from exports and from the next AI analysis run. This cannot be undone.')) {
-                        deleteResponse.mutate(response.id)
-                      }
-                    }}
-                    disabled={deleteResponse.isPending}
-                    className="flex items-center gap-1.5 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    Delete response
-                  </button>
-                </div>
+                {canManage && (
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(response.hardCopy)}
+                        disabled={setHardCopy.isPending}
+                        onChange={e => setHardCopy.mutate({ responseId: response.id, hardCopy: e.target.checked })}
+                        className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      Received as a hard copy
+                    </label>
+                    <button
+                      onClick={() => {
+                        if (confirm('Permanently delete this response?\n\nIt will be removed from exports and from the next AI analysis run. This cannot be undone.')) {
+                          deleteResponse.mutate(response.id)
+                        }
+                      }}
+                      disabled={deleteResponse.isPending}
+                      className="flex items-center gap-1.5 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      Delete response
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -215,6 +215,35 @@ browser as a trimmed PNG ≤ 800×400 (`prepareLogo` in `src/lib/project-logo.ts
 `logos/{projectId}/` on Blob; the PATCH only accepts that prefix (`isAllowedLogoUrl`, same idea as
 issue photos) because the server fetches the URL when it builds the SCI.
 
+**Paper responses + hard copy flag (2026-12-07):** completed paper feedback forms are scanned in as
+responses to the online form they are a copy of — **Add paper responses** on a form's card (Feedback
+Forms tab) and on its results page (`PaperResponsesModal.tsx`; admins only). Not the same as the
+older **Scan paper form** button in the tab header, which turns a *blank* paper form into a new
+online form (`form-reader.ts`, `forms/read`). Photos, scans and PDFs (up to 150 pages a batch,
+`MAX_PAGES`) are turned into JPEG pages in the browser (`src/lib/paper-pages.ts`, pdf.js) and sent
+one page a request, three at a time, to `POST …/forms/{formId}/responses/read`
+(`src/lib/response-reader.ts`: Claude reads the page against the form's own questions — about 5 s
+and 3–4 US cents a page, measured). Pure rules in `src/lib/paper-responses.ts` (tested):
+`assembleDrafts` groups pages into forms — a page that starts the form begins a new one, so **each
+form's pages must be scanned together and in order**; blank pages and anything that is not this form
+are set aside under "Pages left out" (enter by hand, or add to a form). The team checks every form
+beside its scan before saving; answers the reader was unsure of are marked "Check this" and a doubtful
+tick never counts. `POST …/forms/{formId}/responses` saves them (`sanitisePaperData` keeps only values
+the form's fields allow; at most 200 a call; audit `form.response.import`). **Scans are not stored**
+— only the answers. A saved paper response has `FeedbackResponse.hardCopy = true`, `submittedAt` =
+the "Received on" day (shown without a time) and `gdprConsent` false (that flag records the online
+tick box; a paper form's consent is on the paper). A ticked mailing-list box with a readable email
+adds the person to the mailing list. Paper responses can be added to a closed or unpublished form.
+`hardCopy` is also a tick on any response ("Received as a hard copy", expanded response; PATCH
+`…/responses/{responseId}` with `{ hardCopy }`) for forms typed in by hand through the online form.
+Hard copies count everywhere online responses do — charts, AI analysis, SCI — and are told apart by
+the "Hard copy" badge, the results page's "N online · M hard copy" line and "Received" filter
+(`ResponseFilters.source` in `form-charts.ts`), the CSV `source` column (`online` / `hard copy`,
+after `handled_at`) and the SCI ("Online and paper questionnaire", "N online and M on paper").
+Read-only CLIENT logins see the badge and filter but not Mark handled / Delete / the tick
+(`_isAdmin` on the form GET). Not built: splitting a form the reader merged wrongly (leave it out
+and rescan), adding more pages once the review has started.
+
 ## Tech Stack
 
 - **Framework:** Next.js 16 (App Router), React 19
@@ -282,7 +311,7 @@ non-blocking `npm audit` on every push/PR.
 | ProjectAccess | User-project role (ADMIN, CLIENT) |
 | PublicPin | Map feedback (pins, lines, polygons); `mode: 'issues'` rows are construction-issue reports with photo + resolution workflow |
 | FeedbackForm | Custom forms with JSON field config |
-| FeedbackResponse | Form submissions (data as JSON) |
+| FeedbackResponse | Form submissions (data as JSON); `hardCopy` = received on paper (scanned in, or ticked by the team) |
 | Enquiry | Public enquiry submissions (analyzed by AI; thread + outbound replies) |
 | Subscriber | Mailing-list contact per project (consent record + unsubscribe token) |
 | Campaign | Mailing-list email (draft → immutable sent record) |
@@ -365,7 +394,9 @@ export async function GET(request: Request, { params }: { params: { id: string }
   boxes appear as their own questions.
 - Client forms are seeded from `prisma/seed-*.ts` (e.g. `seed-finberry-form.ts`, run against prod
   with `npm run seed:finberry:prod`, user runs it).
-- GDPR consent required on all submissions
+- Paper copies of a form are scanned in as responses ("Add paper responses") and any response can be
+  ticked as a hard copy — see "Paper responses + hard copy flag" above
+- GDPR consent required on all public submissions (paper responses the team scans in carry none)
 
 ### 3. AI Analysis
 - Sentiment analysis, theme extraction, and summary generation over map pins, form responses, and enquiries

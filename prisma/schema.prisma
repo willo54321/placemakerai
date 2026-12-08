@@ -307,6 +307,10 @@ model FeedbackResponse {
   // public sees or what the AI analysis reads.
   handled         Boolean      @default(false)
   handledAt       DateTime?
+  // Received on paper rather than through the online form: set on responses
+  // read from scanned forms, and tickable by the team on any response. For
+  // these, `submittedAt` is the day the paper form was received.
+  hardCopy        Boolean      @default(false)
   form            FeedbackForm @relation(fields: [formId], references: [id], onDelete: Cascade)
 
   @@index([formId])

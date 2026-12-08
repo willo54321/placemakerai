@@ -24,6 +24,19 @@ const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 
 const shortDay = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+// A survey's responses by how they arrived: submitted online, or paper forms the team scanned in.
+const paperCount = (responses: Array<{ hardCopy: boolean }>) => responses.filter(r => r.hardCopy).length
+const questionnaireKind = (responses: Array<{ hardCopy: boolean }>) => {
+  const paper = paperCount(responses)
+  if (paper === 0) return 'Online questionnaire'
+  return paper === responses.length ? 'Paper questionnaire' : 'Online and paper questionnaire'
+}
+const responsesReceived = (responses: Array<{ hardCopy: boolean }>) => {
+  const paper = paperCount(responses)
+  const total = `${plural(responses.length, 'response')} received`
+  if (paper === 0) return `${total}.`
+  return paper === responses.length ? `${total}, on paper.` : `${total}: ${responses.length - paper} online and ${paper} on paper.`
+}
 const weekKey = (d: Date) => {
   const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
   m.setUTCDate(m.getUTCDate() - ((m.getUTCDay() + 6) % 7))
@@ -100,7 +113,7 @@ export async function buildSci(projectId: string, fonts: SciFonts): Promise<{ bu
 
   const [pins, forms, enquiries, stakeholders, analysisRow] = await Promise.all([
     prisma.publicPin.findMany({ where: { projectId, mode: 'feedback', approved: true }, select: { category: true, createdAt: true } }),
-    prisma.feedbackForm.findMany({ where: { projectId }, include: { responses: { select: { data: true, submittedAt: true } } }, orderBy: { createdAt: 'asc' } }),
+    prisma.feedbackForm.findMany({ where: { projectId }, include: { responses: { select: { data: true, submittedAt: true, hardCopy: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.enquiry.findMany({ where: { projectId, channel: { notIn: ['outbound', 'copied'] } }, select: { createdAt: true, channel: true } }),
     prisma.stakeholder.findMany({ where: { projectId }, include: { engagements: { orderBy: { date: 'asc' } } }, orderBy: { name: 'asc' } }),
     prisma.analysisResult.findUnique({ where: { projectId_type: { projectId, type: 'full' } } }),
@@ -189,7 +202,7 @@ export async function buildSci(projectId: string, fonts: SciFonts): Promise<{ bu
   doc.add(doc.h2('Consultation channels'))
   const channelRows: Cell[][] = [
     ['Interactive feedback map', 'Comments placed on the proposals', { content: String(pins.length), align: 'right' }],
-    ...surveyForms.map(f => [`Survey: ${f.name}`, 'Online questionnaire', { content: String(f.responses.length), align: 'right' }] as Cell[]),
+    ...surveyForms.map(f => [`Survey: ${f.name}`, questionnaireKind(f.responses), { content: String(f.responses.length), align: 'right' }] as Cell[]),
     ['Enquiries', 'Emails and enquiry form messages to the project team', { content: String(enquiries.length), align: 'right' }],
     ...(registrations ? [['Register for updates', 'People who asked to be kept informed', { content: String(registrations), align: 'right' }] as Cell[]] : []),
   ]
@@ -267,7 +280,7 @@ export async function buildSci(projectId: string, fonts: SciFonts): Promise<{ bu
   if (formsWithCharts.length) {
     doc.add(doc.h1('5. Questionnaire results'))
     for (const { form, fields, charts } of formsWithCharts) {
-      doc.add(doc.h2(form.name), p(`${plural(form.responses.length, 'response')} received.`))
+      doc.add(doc.h2(form.name), p(responsesReceived(form.responses)))
       const chartByTitle = new Map(charts.map(c => [c.title, c]))
       for (const field of answerFields(fields)) {
         if (['email', 'heading', 'subscribe'].includes(field.type) || /post\s?code|e-?mail|phone|name/i.test(field.label)) continue

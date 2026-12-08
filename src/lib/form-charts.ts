@@ -136,13 +136,15 @@ export interface ResponseFilters {
   to?: string
   /** Question key → accepted answers. Any accepted answer matches; questions combine with AND. */
   answers: Record<string, string[]>
+  /** Only responses submitted online, or only those received on paper. */
+  source?: 'online' | 'hardCopy'
 }
 
 export function hasActiveFilters(filters: ResponseFilters): boolean {
-  return Boolean(filters.from || filters.to || Object.values(filters.answers).some(v => v.length > 0))
+  return Boolean(filters.from || filters.to || filters.source || Object.values(filters.answers).some(v => v.length > 0))
 }
 
-export function applyFilters<R extends { data: Record<string, unknown>; submittedAt: string | Date }>(
+export function applyFilters<R extends { data: Record<string, unknown>; submittedAt: string | Date; hardCopy?: boolean }>(
   fields: FormField[], responses: R[], filters: ResponseFilters,
 ): R[] {
   const from = filters.from ? new Date(`${filters.from}T00:00:00`).getTime() : -Infinity
@@ -153,6 +155,7 @@ export function applyFilters<R extends { data: Record<string, unknown>; submitte
   return responses.filter(r => {
     const t = new Date(r.submittedAt).getTime()
     if (t < from || t > to) return false
+    if (filters.source && Boolean(r.hardCopy) !== (filters.source === 'hardCopy')) return false
     return active.every(({ field, accepted }) =>
       answerValues(field, answerFor(r.data ?? {}, field)).some(v => accepted.includes(v)))
   })
@@ -165,6 +168,7 @@ export function describeFilters(filters: ResponseFilters, questions: FilterQuest
   if (filters.from && filters.to) parts.push(`${day(filters.from)} – ${day(filters.to)}`)
   else if (filters.from) parts.push(`from ${day(filters.from)}`)
   else if (filters.to) parts.push(`up to ${day(filters.to)}`)
+  if (filters.source) parts.push(filters.source === 'hardCopy' ? 'hard copies only' : 'online responses only')
   for (const q of questions) {
     const accepted = filters.answers[q.key] ?? []
     // "Where do you live? Freckenham", "Overall view: Oppose"

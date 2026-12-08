@@ -1,13 +1,14 @@
 'use client'
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, X, Eye, Copy, FileText, Check, GripVertical, List, ScanLine } from 'lucide-react'
+import { Plus, Trash2, X, Eye, Copy, FileText, Check, GripVertical, List, ScanLine, ScanText } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
 import { useProjectPermissions } from '@/hooks/usePermissions'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CHOICE_TYPES, FIELD_TYPES } from '@/lib/form-fields'
+import { PaperResponsesModal } from '@/components/PaperResponsesModal'
 
 /** A picked file's bytes as base64 (without the data-URL prefix). */
 const fileToBase64 = (file: File) =>
@@ -98,6 +99,7 @@ export function FormsTab({
   const [formName, setFormName] = useState('')
   const [fields, setFields] = useState<any[]>([])
   const [viewingForm, setViewingForm] = useState<FeedbackForm | null>(null)
+  const [paperForm, setPaperForm] = useState<FeedbackForm | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -519,7 +521,7 @@ export function FormsTab({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center gap-2 flex-wrap pt-3 border-t border-slate-100">
                 {(form._count?.responses || 0) > 0 && (
                   <Link
                     href={`/projects/${projectId}/forms/${form.id}`}
@@ -556,6 +558,16 @@ export function FormsTab({
                     </>
                   )}
                 </button>
+                {canManageForms && (form.fields?.length || 0) > 0 && (
+                  <button
+                    onClick={() => setPaperForm(form)}
+                    className="btn-ghost text-sm py-1.5"
+                    aria-label={`Add paper responses to ${form.name}`}
+                  >
+                    <ScanText size={16} aria-hidden="true" />
+                    Add paper responses
+                  </button>
+                )}
                 <div className="ml-auto">
                   {deleteConfirm === form.id ? (
                     <div className="flex items-center gap-1">
@@ -588,6 +600,16 @@ export function FormsTab({
             </article>
           ))}
         </div>
+      )}
+
+      {paperForm && (
+        <PaperResponsesModal
+          projectId={projectId}
+          formId={paperForm.id}
+          formName={paperForm.name}
+          fields={paperForm.fields}
+          onClose={() => setPaperForm(null)}
+        />
       )}
 
       {/* Form Preview Modal */}

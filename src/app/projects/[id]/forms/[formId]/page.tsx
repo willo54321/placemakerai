@@ -4,11 +4,12 @@ import { Suspense, use, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Download, Plus, X } from 'lucide-react'
+import { ArrowLeft, Download, Plus, ScanText, X } from 'lucide-react'
 import { fetchJson } from '@/lib/fetch-json'
 import { Spinner } from '@/components/Spinner'
 import { FormCharts } from '@/components/FormCharts'
 import { FormResponseList, type NumberedResponse } from '@/components/FormResponseList'
+import { PaperResponsesModal } from '@/components/PaperResponsesModal'
 import {
   applyFilters, describeFilters, filterQuestions, hasActiveFilters, type FormField, type ResponseFilters,
 } from '@/lib/form-charts'
@@ -17,7 +18,9 @@ interface FormWithResponses {
   id: string
   name: string
   fields: FormField[]
-  responses: Array<{ id: string; data: Record<string, unknown>; submittedAt: string }>
+  responses: Array<{ id: string; data: Record<string, unknown>; submittedAt: string; hardCopy?: boolean }>
+  /** The signed-in person can change this form's responses. */
+  _isAdmin?: boolean
 }
 
 const EMPTY: ResponseFilters = { answers: {} }
@@ -51,6 +54,7 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
   // Work-tracking view: lets a team split a long survey between them and see
   // what is left, rather than scrolling the same list from the top each time.
   const [handledView, setHandledView] = useState<'all' | 'open' | 'done'>('all')
+  const [addingPaper, setAddingPaper] = useState(false)
 
   const { data: form, isLoading, error } = useQuery<FormWithResponses>({
     queryKey: ['form-responses', formId],
@@ -81,6 +85,10 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
   }
   const allSpan = span(all)
   const shownSpan = span(filtered)
+  const hardCopies = all.filter(r => r.hardCopy).length
+  // A hard copy carries the day it was received, not a time.
+  const latest = filtered.reduce<(typeof filtered)[number] | null>(
+    (newest, r) => (!newest || new Date(r.submittedAt).getTime() > new Date(newest.submittedAt).getTime() ? r : newest), null)
 
   const setAnswer = (key: string, value: string) => setFilters(f => {
     const current = f.answers[key] ?? []
@@ -118,22 +126,34 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
 
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <h1 className="text-2xl font-semibold text-slate-900">{form.name}</h1>
-          {all.length > 0 && (
-            <a
-              href={`/api/projects/${projectId}/forms/${formId}/export`}
-              className="flex items-center gap-1.5 text-sm text-slate-700 px-3 py-2 bg-white hover:bg-slate-50 rounded-lg border border-slate-200"
-            >
-              <Download size={14} aria-hidden="true" />
-              {active ? 'Export CSV (all responses)' : 'Export CSV'}
-            </a>
-          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            {form._isAdmin && fields.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setAddingPaper(true)}
+                className="flex items-center gap-1.5 text-sm text-slate-700 px-3 py-2 bg-white hover:bg-slate-50 rounded-lg border border-slate-200"
+              >
+                <ScanText size={14} aria-hidden="true" />
+                Add paper responses
+              </button>
+            )}
+            {all.length > 0 && (
+              <a
+                href={`/api/projects/${projectId}/forms/${formId}/export`}
+                className="flex items-center gap-1.5 text-sm text-slate-700 px-3 py-2 bg-white hover:bg-slate-50 rounded-lg border border-slate-200"
+              >
+                <Download size={14} aria-hidden="true" />
+                {active ? 'Export CSV (all responses)' : 'Export CSV'}
+              </a>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <SummaryCard
             label="Responses"
             value={active ? `${filtered.length} of ${all.length}` : String(all.length)}
-            detail={active ? 'match the filters' : null}
+            detail={active ? 'match the filters' : hardCopies > 0 ? `${all.length - hardCopies} online · ${hardCopies} hard copy` : null}
           />
           <SummaryCard
             label="Collected"
@@ -142,7 +162,7 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
           <SummaryCard
             label="Latest response"
             value={shownSpan ? fmtDay(shownSpan.last) : '—'}
-            detail={shownSpan ? shownSpan.last.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null}
+            detail={latest && !latest.hardCopy ? new Date(latest.submittedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null}
           />
         </div>
 
@@ -171,6 +191,20 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
                   className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
                 />
               </label>
+              {hardCopies > 0 && (
+                <label className="text-sm text-slate-600">
+                  <span className="block mb-1">Received</span>
+                  <select
+                    value={filters.source ?? ''}
+                    onChange={e => setFilters(f => ({ ...f, source: e.target.value === 'online' || e.target.value === 'hardCopy' ? e.target.value : undefined }))}
+                    className="rounded-lg border border-slate-200 pl-3 pr-8 py-1.5 text-sm"
+                  >
+                    <option value="">Online and hard copy</option>
+                    <option value="online">Online</option>
+                    <option value="hardCopy">Hard copy</option>
+                  </select>
+                </label>
+              )}
               {addable.length > 0 && (
                 <label className="text-sm text-slate-600">
                   <span className="block mb-1">Filter by answer</span>
@@ -283,12 +317,23 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
                       : numbered.filter(r => (handledView === 'done' ? r.handled : !r.handled))
                   }
                   focusResponseId={focusResponseId}
+                  canManage={Boolean(form._isAdmin)}
                 />
               </>
             )}
           </div>
         )}
       </div>
+
+      {addingPaper && (
+        <PaperResponsesModal
+          projectId={projectId}
+          formId={formId}
+          formName={form.name}
+          fields={fields}
+          onClose={() => setAddingPaper(false)}
+        />
+      )}
     </div>
   )
 }

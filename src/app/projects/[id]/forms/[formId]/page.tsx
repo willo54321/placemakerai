@@ -11,7 +11,7 @@ import { FormCharts } from '@/components/FormCharts'
 import { FormResponseList, type NumberedResponse } from '@/components/FormResponseList'
 import { PaperResponsesModal } from '@/components/PaperResponsesModal'
 import {
-  applyFilters, describeFilters, filterQuestions, hasActiveFilters, type FormField, type ResponseFilters,
+  applyFilters, buildFormCharts, describeFilters, filterQuestions, hasActiveFilters, type FormField, type ResponseFilters,
 } from '@/lib/form-charts'
 
 interface FormWithResponses {
@@ -49,7 +49,9 @@ export default function FormResultsPage(props: { params: Promise<{ id: string; f
 function FormResults({ projectId, formId }: { projectId: string; formId: string }) {
   const searchParams = useSearchParams()
   const focusResponseId = searchParams.get('response')
-  const [view, setView] = useState<'charts' | 'responses'>(focusResponseId ? 'responses' : 'charts')
+  // The tab the person picked; until they pick one, the page opens on Charts
+  // only when the form has something to chart.
+  const [pickedView, setView] = useState<'charts' | 'responses' | null>(focusResponseId ? 'responses' : null)
   const [filters, setFilters] = useState<ResponseFilters>(EMPTY)
   // Work-tracking view: lets a team split a long survey between them and see
   // what is left, rather than scrolling the same list from the top each time.
@@ -65,6 +67,8 @@ function FormResults({ projectId, formId }: { projectId: string; formId: string 
   const all = useMemo(() => form?.responses ?? [], [form])
   const questions = useMemo(() => filterQuestions(fields, all), [fields, all])
   const filtered = useMemo(() => applyFilters(fields, all, filters), [fields, all, filters])
+  const hasCharts = useMemo(() => buildFormCharts(fields, all).length > 0, [fields, all])
+  const view = pickedView ?? (hasCharts ? 'charts' : 'responses')
   const filterNote = useMemo(() => describeFilters(filters, questions), [filters, questions])
   const active = hasActiveFilters(filters)
 

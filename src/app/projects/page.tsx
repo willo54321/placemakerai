@@ -52,6 +52,7 @@ export default function ProjectsPage() {
   const router = useRouter()
   const [showWizard, setShowWizard] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [view, setView] = useState<'active' | 'archived'>('active')
   const { canCreateProject, canDeleteProject, isLoading: authLoading } = usePermissions()
 
   const { data: projects, isLoading, isError, error } = useQuery<Project[]>({
@@ -77,6 +78,14 @@ export default function ProjectsPage() {
       setDeleteConfirm(null)
     },
   })
+
+  // Archived projects are kept off the main list. Closed ones stay on it:
+  // their consultation has ended but the team is still working on them.
+  const activeProjects = projects?.filter(p => p.status !== 'ARCHIVED') ?? []
+  const archivedProjects = projects?.filter(p => p.status === 'ARCHIVED') ?? []
+  // The Archived view only exists while something is archived.
+  const showingArchived = view === 'archived' && archivedProjects.length > 0
+  const shownProjects = showingArchived ? archivedProjects : activeProjects
 
   const handleProjectCreated = (projectId: string) => {
     queryClient.invalidateQueries({ queryKey: ['projects'] })
@@ -105,16 +114,44 @@ export default function ProjectsPage() {
               <h2 className="text-2xl font-semibold text-slate-900">Projects</h2>
               <p className="text-slate-600 mt-1">Manage your consultation projects</p>
             </div>
-            {canCreateProject && (
-              <button
-                onClick={() => setShowWizard(true)}
-                className="btn-primary"
-                aria-haspopup="dialog"
-              >
-                <Plus size={18} aria-hidden="true" />
-                New Project
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {archivedProjects.length > 0 && (
+                <div
+                  className="inline-flex rounded-lg border border-slate-200 bg-white p-1"
+                  role="group"
+                  aria-label="Projects shown"
+                >
+                  {([
+                    ['active', `Active (${activeProjects.length})`],
+                    ['archived', `Archived (${archivedProjects.length})`],
+                  ] as const).map(([value, label]) => {
+                    const selected = showingArchived === (value === 'archived')
+                    return (
+                      <button
+                        key={value}
+                        onClick={() => setView(value)}
+                        aria-pressed={selected}
+                        className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
+                          selected ? 'bg-brand-600 text-white font-medium' : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              {canCreateProject && (
+                <button
+                  onClick={() => setShowWizard(true)}
+                  className="btn-primary"
+                  aria-haspopup="dialog"
+                >
+                  <Plus size={18} aria-hidden="true" />
+                  New Project
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Project Onboarding Wizard */}
@@ -178,10 +215,15 @@ export default function ProjectsPage() {
                 </button>
               )}
             </div>
+          ) : shownProjects.length === 0 ? (
+            /* Every project is archived */
+            <div className="card p-12 text-center">
+              <h3 className="text-lg font-medium text-slate-900">No active projects</h3>
+            </div>
           ) : (
             /* Project grid */
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3" role="list">
-              {projects?.map(project => (
+              {shownProjects.map(project => (
                 <article
                   key={project.id}
                   className="group relative bg-white rounded-xl border border-slate-200 hover:border-slate-300 hover:shadow-md transition-all overflow-hidden flex flex-col"
@@ -236,7 +278,7 @@ export default function ProjectsPage() {
                   </Link>
 
                   <div className="p-5 flex-1 flex flex-col">
-                    <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-start justify-between gap-4 mb-4">
                       <div className="min-w-0">
                         <Link
                           href={`/projects/${project.id}`}
@@ -246,7 +288,7 @@ export default function ProjectsPage() {
                         </Link>
 
                         {project.description && (
-                          <p className="text-slate-500 text-sm mt-1 mb-4 line-clamp-2">
+                          <p className="text-slate-500 text-sm mt-1 line-clamp-2">
                             {project.description}
                           </p>
                         )}

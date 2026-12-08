@@ -218,6 +218,13 @@ browser as a trimmed PNG ≤ 800×400 (`prepareLogo` in `src/lib/project-logo.ts
 `logos/{projectId}/` on Blob; the PATCH only accepts that prefix (`isAllowedLogoUrl`, same idea as
 issue photos) because the server fetches the URL when it builds the SCI.
 
+**Archived projects (2026-12-08):** `Project.status` is set in Settings → Status (Live / Closed /
+Archived). Closed and archived projects refuse every public submission (`src/lib/project-status.ts`).
+Archived projects are kept off the main projects list: the list shows an **Active / Archived**
+toggle (only while something is archived; `src/app/projects/page.tsx`, filtered in the browser —
+`GET /api/projects` still returns every project). Closed projects stay under Active. Archiving
+changes nothing else (a connected inbox keeps syncing) and is undone by setting the status back.
+
 **Paper responses + hard copy flag (2026-12-07):** completed paper feedback forms are scanned in as
 responses to the online form they are a copy of — **Add paper responses** on a form's card (Feedback
 Forms tab) and on its results page (`PaperResponsesModal.tsx`; admins only). Not the same as the

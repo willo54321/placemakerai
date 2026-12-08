@@ -168,8 +168,9 @@ export function SettingsTab({ projectId, project, isAdmin }: SettingsTabProps) {
               <option value="ARCHIVED">Archived — filed away</option>
             </select>
             <p className="text-xs text-slate-500 mt-1">
-              Shown as the status pill on the projects list. Doesn&apos;t affect whether the embed is live —
-              control that in Website settings.
+              Shown as the status pill on the projects list. Closed and archived projects stop accepting
+              public submissions, and archived projects move off the main projects list to its Archived
+              view. Whether the embed is shown at all is controlled in Website settings.
             </p>
           </div>
 

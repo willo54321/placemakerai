@@ -207,8 +207,11 @@ project name at creation, editable in Settings) builds
 (helpers in `src/lib/email-identity.ts`). Falls back to the plain `EMAIL_FROM` platform address when
 unset. Account emails (invite/reset) always use the platform address.
 
-**Client logo (2026-12-03):** `Project.logoUrl` — uploaded in Settings → Client Logo, shown in the
-header card of the project Overview tab (beside the project name) and on the projects list cards, and placed on the meeting-brief PDF (top right) and
+**Client logo (2026-12-03):** `Project.logoUrl` — uploaded in Settings → Client Logo or on the first
+step of the New Project wizard (2026-12-08; picked there, saved once the project exists because the
+storage folder is named after it — a logo that fails to save does not fail the project), shown in the
+header card of the project Overview tab (beside the project name) and on the projects list cards
+(to the right of the project name, not on the banner — user's choice 2026-12-08), and placed on the meeting-brief PDF (top right) and
 the SCI cover (white plate above the title). Deliberately **not** on the public embeds (embed-first:
 the client's own site carries their brand). Whatever is uploaded (PNG/JPG/WebP/SVG) is redrawn in the
 browser as a trimmed PNG ≤ 800×400 (`prepareLogo` in `src/lib/project-logo.ts`) and stored under

@@ -3,11 +3,13 @@
 import { useState, useRef, useEffect } from 'react'
 import {
   X, ChevronLeft, ChevronRight, Check, MapPin, Users, FileUp,
-  Building2, Search, AlertCircle, Upload
+  Building2, Search, AlertCircle, Upload, ImageUp, Trash2
 } from 'lucide-react'
 import { toast } from 'sonner'
 import dynamic from 'next/dynamic'
 import { Spinner } from './Spinner'
+import { prepareLogo } from '@/lib/project-logo'
+import { uploadImage } from '@/lib/upload-file'
 
 // Dynamically import map to avoid SSR issues
 const LocationMap = dynamic(() => import('./LocationPickerMap'), {
@@ -89,6 +91,16 @@ export default function ProjectOnboardingWizard({
   const [isUploading, setIsUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Client logo: redrawn as a trimmed PNG when picked, and stored once the
+  // project exists (its storage folder is named after the project).
+  const [logo, setLogo] = useState<{ blob: Blob; previewUrl: string } | null>(null)
+  const logoInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!logo) return
+    return () => URL.revokeObjectURL(logo.previewUrl)
+  }, [logo])
+
   // Focus name input when wizard opens
   useEffect(() => {
     if (isOpen && nameInputRef.current) {
@@ -109,6 +121,7 @@ export default function ProjectOnboardingWizard({
         address: '',
         geoLayers: [],
       })
+      setLogo(null)
       setError(null)
     }
   }, [isOpen])
@@ -235,6 +248,23 @@ export default function ProjectOnboardingWizard({
     })
   }
 
+  const handleLogoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setError(null)
+    try {
+      const blob = await prepareLogo(file)
+      setLogo({ blob, previewUrl: URL.createObjectURL(blob) })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That file could not be read as an image.')
+    } finally {
+      if (logoInputRef.current) {
+        logoInputRef.current.value = ''
+      }
+    }
+  }
+
   // Create project
   const handleCreate = async () => {
     setIsCreating(true)
@@ -272,7 +302,29 @@ export default function ProjectOnboardingWizard({
         })
       }
 
-      toast.success('Project created successfully!')
+      // 3. Save the client logo. The project is already created, so a logo
+      // that fails to save is reported, not treated as a failed project.
+      let logoSaved = true
+      if (logo) {
+        try {
+          const logoUrl = await uploadImage(logo.blob, 'logo.png', `logos/${project.id}`)
+          const logoResponse = await fetch(`/api/projects/${project.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ logoUrl }),
+          })
+          if (!logoResponse.ok) throw new Error('Failed to save the logo')
+        } catch (err) {
+          console.error('Failed to save the client logo:', err)
+          logoSaved = false
+        }
+      }
+
+      if (logoSaved) {
+        toast.success('Project created successfully!')
+      } else {
+        toast.info('Project created, but the logo was not saved. Add it in Settings → Client Logo.')
+      }
       onComplete(project.id)
     } catch (err) {
       console.error('Failed to create project:', err)
@@ -383,6 +435,53 @@ export default function ProjectOnboardingWizard({
                     className="input w-full min-h-[100px]"
                     placeholder="Brief description of the project..."
                   />
+                </div>
+
+                <div>
+                  <label htmlFor="project-logo" className="label">
+                    Client Logo
+                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex h-20 w-48 items-center justify-center rounded-lg border border-slate-200 bg-white p-3">
+                      {logo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={logo.previewUrl} alt="Client logo" className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-sm text-slate-400">No logo</span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => logoInputRef.current?.click()}
+                        className="btn-secondary text-sm"
+                      >
+                        <ImageUp size={16} aria-hidden="true" />
+                        {logo ? 'Replace logo' : 'Upload logo'}
+                      </button>
+                      {logo && (
+                        <button
+                          type="button"
+                          onClick={() => setLogo(null)}
+                          className="btn-secondary text-sm text-red-700"
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                          Remove
+                        </button>
+                      )}
+                      <input
+                        ref={logoInputRef}
+                        id="project-logo"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        onChange={handleLogoPick}
+                        className="hidden"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-2">
+                    Appears on the project overview, the projects list, meeting brief PDFs and the SCI cover. Not shown on public embeds.
+                  </p>
                 </div>
 
                 <div>
@@ -560,10 +659,20 @@ export default function ProjectOnboardingWizard({
                   {/* Project Details */}
                   <div className="bg-slate-50 rounded-lg p-4">
                     <h4 className="text-sm font-medium text-slate-500 mb-2">Project Details</h4>
-                    <p className="text-lg font-semibold text-slate-900">{projectData.name}</p>
-                    {projectData.description && (
-                      <p className="text-slate-600 mt-1">{projectData.description}</p>
-                    )}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-lg font-semibold text-slate-900">{projectData.name}</p>
+                        {projectData.description && (
+                          <p className="text-slate-600 mt-1">{projectData.description}</p>
+                        )}
+                      </div>
+                      {logo && (
+                        <span className="flex flex-none max-w-[38%] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={logo.previewUrl} alt="Client logo" className="h-7 max-w-full object-contain" />
+                        </span>
+                      )}
+                    </div>
                     <span className="inline-block mt-2 text-xs px-2 py-1 bg-brand-100 text-brand-700 rounded">
                       {PROJECT_TYPES.find(t => t.value === projectData.projectType)?.label}
                     </span>

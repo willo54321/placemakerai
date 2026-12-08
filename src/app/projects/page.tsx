@@ -204,12 +204,6 @@ export default function ProjectsPage() {
                       <span className={`w-1.5 h-1.5 rounded-full ${STATUS_STYLES[project.status].dot}`} />
                       {STATUS_STYLES[project.status].label}
                     </span>
-                    {project.logoUrl && (
-                      <span className="absolute bottom-3 left-3 flex max-w-[60%] rounded-lg bg-white px-2.5 py-1.5 shadow-sm">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={project.logoUrl} alt="Client logo" className="h-8 max-w-full object-contain" />
-                      </span>
-                    )}
 
                     {canDeleteProject && (
                       deleteConfirm === project.id ? (
@@ -242,18 +236,30 @@ export default function ProjectsPage() {
                   </Link>
 
                   <div className="p-5 flex-1 flex flex-col">
-                    <Link
-                      href={`/projects/${project.id}`}
-                      className="text-lg font-semibold text-slate-900 hover:text-brand-600 focus:text-brand-600 transition-colors"
-                    >
-                      {project.name}
-                    </Link>
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/projects/${project.id}`}
+                          className="block text-lg font-semibold text-slate-900 hover:text-brand-600 focus:text-brand-600 transition-colors"
+                        >
+                          {project.name}
+                        </Link>
 
-                    {project.description && (
-                      <p className="text-slate-500 text-sm mt-1 mb-4 line-clamp-2">
-                        {project.description}
-                      </p>
-                    )}
+                        {project.description && (
+                          <p className="text-slate-500 text-sm mt-1 mb-4 line-clamp-2">
+                            {project.description}
+                          </p>
+                        )}
+                      </div>
+                      {project.logoUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={project.logoUrl}
+                          alt="Client logo"
+                          className="h-7 max-w-[38%] flex-none object-contain object-right"
+                        />
+                      )}
+                    </div>
 
                     {/* Stat row — brag about the engagement */}
                     <div className="grid grid-cols-4 gap-2 mt-auto pt-4 border-t border-slate-100">

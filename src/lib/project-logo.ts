@@ -107,13 +107,53 @@ function contentBox(data: Uint8ClampedArray, width: number, height: number) {
   return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/**
+ * Browser only: an SVG made ready to draw, or null to draw the file as it is.
+ *
+ * Chrome and Safari will not give back the pixels of a canvas once an SVG
+ * holding a <foreignObject> has been drawn on it, and a logo saved from
+ * Illustrator with its editing data holds one (a stub inside a <switch>, never
+ * drawn). They are taken out, which leaves a <switch> to draw its next child.
+ * An SVG with no stated size is given its viewBox's, because some browsers
+ * report such an image as 0 x 0.
+ */
+function drawableSvg(source: string): string | null {
+  const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
+  const root = doc.documentElement
+  if (root.namespaceURI !== SVG_NS || root.localName !== 'svg' || doc.getElementsByTagName('parsererror').length) return null
+
+  for (const el of Array.from(doc.getElementsByTagNameNS(SVG_NS, 'foreignObject'))) el.remove()
+
+  const stated = (name: string) => {
+    const value = root.getAttribute(name)?.trim()
+    return !!value && !value.endsWith('%')
+  }
+  if (!stated('width') && !stated('height')) {
+    const viewBox = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number)
+    if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
+      root.setAttribute('width', String(viewBox[2]))
+      root.setAttribute('height', String(viewBox[3]))
+    }
+  }
+  return new XMLSerializer().serializeToString(root)
+}
+
 /**
  * Browser only: redraw an uploaded logo (PNG, JPEG, WebP or SVG) as a trimmed
  * PNG no larger than the stored box. Throws with a message fit to show the user.
  */
 export async function prepareLogo(file: File): Promise<Blob> {
   const unreadable = new Error('That file could not be read as an image. Try a PNG or JPG of the logo.')
-  const objectUrl = URL.createObjectURL(file)
+  const vector = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)
+  let source: Blob = file
+  if (vector) {
+    const text = await file.text().catch(() => null)
+    const drawable = text === null ? null : drawableSvg(text)
+    if (drawable !== null) source = new Blob([drawable], { type: 'image/svg+xml' })
+  }
+  const objectUrl = URL.createObjectURL(source)
   try {
     const img = new Image()
     await new Promise<void>((resolve, reject) => {
@@ -121,11 +161,13 @@ export async function prepareLogo(file: File): Promise<Blob> {
       img.onerror = () => reject(unreadable)
       img.src = objectUrl
     })
-    // An SVG with no stated size reports 0 in some browsers.
     if (!img.naturalWidth || !img.naturalHeight) throw unreadable
 
-    // Draw at up to twice the stored box so the trim works on full detail.
-    const drawScale = Math.min(1, (MAX_W * 2) / img.naturalWidth, (MAX_H * 2) / img.naturalHeight)
+    // Draw at up to twice the stored box so the trim works on full detail. A
+    // vector is drawn at four times the box whatever size it states, so a small
+    // SVG, or artwork with wide margins round it, still fills the stored box.
+    const detail = vector ? 4 : 2
+    const drawScale = Math.min(vector ? Infinity : 1, (MAX_W * detail) / img.naturalWidth, (MAX_H * detail) / img.naturalHeight)
     const full = document.createElement('canvas')
     full.width = Math.max(1, Math.round(img.naturalWidth * drawScale))
     full.height = Math.max(1, Math.round(img.naturalHeight * drawScale))
@@ -133,9 +175,15 @@ export async function prepareLogo(file: File): Promise<Blob> {
     if (!fullCtx) throw unreadable
     fullCtx.drawImage(img, 0, 0, full.width, full.height)
 
-    const box =
-      contentBox(fullCtx.getImageData(0, 0, full.width, full.height).data, full.width, full.height) ??
-      { x: 0, y: 0, width: full.width, height: full.height }
+    let pixels: ImageData
+    try {
+      pixels = fullCtx.getImageData(0, 0, full.width, full.height)
+    } catch {
+      // The browser is withholding the pixels: an SVG that draws another SVG it won't vouch for.
+      throw unreadable
+    }
+    const box = contentBox(pixels.data, full.width, full.height)
+    if (!box) throw new Error('That file came out blank. Try a PNG or JPG of the logo.')
 
     const outScale = Math.min(1, MAX_W / box.width, MAX_H / box.height)
     const out = document.createElement('canvas')

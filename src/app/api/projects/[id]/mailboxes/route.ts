@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { getAuth } from '@/lib/auth'
 import { authorizeProject } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
+import { getSenderDomain } from '@/lib/email-identity'
 import { rateLimitResponse } from '@/lib/rate-limit'
 import { summariseEmailEngagements } from '@/lib/engagement-ai'
 import { HOSTINGER_IMAP_HOST, IMAP_PORT, MAX_MAILBOXES, isMailboxScope, mailboxRow } from '@/lib/mailbox-rules'
@@ -17,7 +18,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // GET - The project's connected mailboxes, each with who connected it.
 // `available` is false when the server has no key to encrypt mailbox passwords
-// with, so none can be added.
+// with, so none can be added. `projectAddress` is the project's Placemaker
+// address — what an enquiry email goes out from unless an inbox is chosen.
 export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const denied = await authorizeProject(params.id, 'ADMIN')
@@ -28,8 +30,11 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
     orderBy: { createdAt: 'asc' },
     include: { connectedBy: { select: { name: true, email: true } } },
   })
+  const project = await prisma.project.findUnique({ where: { id: params.id }, select: { emailLocalPart: true } })
+  const domain = getSenderDomain()
   return NextResponse.json({
     available: secretBoxEnabled(),
+    projectAddress: project?.emailLocalPart && domain ? `${project.emailLocalPart}@${domain}` : null,
     mailboxes: mailboxes.map(m => mailboxRow(m)),
   })
 }

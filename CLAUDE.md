@@ -59,8 +59,9 @@ super admin and the project's mailboxes) is skipped by `stakeholders` mailboxes 
 member who wrote it, or for its own sent mail the colleague it went to; mail the mailbox only sent
 itself is never logged. Saved folder positions carry `CURSOR_VERSION` (`mailbox-rules.ts`); bump it
 when a rule change should make every mailbox re-read its history window once (emails already
-logged are recognised and left alone). **Read-only** — nothing in the
-mailbox is moved, flagged or deleted. Passwords are AES-256-GCM sealed (`src/lib/secret-box.ts`,
+logged are recognised and left alone). **The sync is read-only** — nothing in the
+mailbox is moved, flagged or deleted; the one thing Placemaker writes to a mailbox is the Sent copy
+of an email the team sent from it (see "Sending from a connected inbox"). Passwords are AES-256-GCM sealed (`src/lib/secret-box.ts`,
 `MAILBOX_ENCRYPTION_KEY`) and never returned by the API. The host is admin-supplied, so it must be a
 public DNS name on port 993, resolved once and connected by IP (private ranges refused);
 `MAILBOX_DEV_INSECURE=1` relaxes that outside production only (local GreenMail). Sync runs while
@@ -84,9 +85,7 @@ included), and emails with a stakeholder are also added to that stakeholder's lo
 `ProjectMailbox.connectedById` only records who entered the password (Settings shows "Connected by
 …"; a reconnect keeps the original). The Settings form is the manual route to the same thing (any
 IMAP host; "Emails to log" defaults to every email, and each mailbox's scope can still be changed
-there). Emails from a connected inbox arrive as already-read `copied` threads, and replies written
-in Placemaker still go out from the project's Placemaker address, not from the connected inbox
-(sending from it — SMTP + a copy in Sent — is not built). In the Enquiries list those threads are
+there). Emails from a connected inbox arrive as already-read `copied` threads. In the Enquiries list those threads are
 badged "Project inbox"; only a thread the team CC'd the project address on says "Copied in"
 (`fromInbox` in `api/projects/[id]/enquiries`, from the mailbox prefix on `EnquiryMessage.externalId`).
 
@@ -97,6 +96,42 @@ Microsoft 365 addresses are told they can't be connected yet and given the CC ad
 Google/Microsoft" (OAuth; XOAUTH2 over IMAP or the Gmail/Graph APIs) with refresh tokens stored in
 place of `passwordEnc`, a registered app on each side (Google's security review for mail-reading
 scopes; Microsoft tenant admin consent), and a branch in the detect step. Not built.
+
+**Sending from a connected inbox (2026-12-09, user go-ahead "build it"):** replies and "New
+email" in the Enquiries tab go out from the project's connected inbox (info@…), not the Placemaker
+address, so the recipient sees the client's own address and answers come back to that mailbox. Both
+composers show a **From** picker once the project has an inbox Placemaker can send from
+(`useSendFrom`/`SendFromSelect` in `enquiry-compose.tsx`; default = the first such inbox, the
+person's pick is remembered per project in that browser; the other option is the Placemaker
+address); the send routes take `fromMailboxId` (omitted/null = the Placemaker/Resend path, unchanged).
+Engine `src/lib/mailbox-send.ts` (`sendFromMailbox`): SMTP with the saved mailbox password via
+nodemailer (pinned exactly, with an `overrides` entry so next-auth's optional peer shares it), to
+the provider's SMTP server from `smtpServerFor` in `mailbox-rules.ts` — **Hostinger only**
+(`smtp.hostinger.com:465`; resolved once and connected by IP like the IMAP side; local GreenMail on
+port 3025 under `MAILBOX_DEV_INSECURE`). `MailboxRow.canSend` says whether a mailbox can send. The
+email is the body as typed plus the signature (no automatic "Hi {name}," or footer), From
+"<Project name> <inbox address>", **no Reply-To and no Placemaker address anywhere**, our own
+Message-ID, and In-Reply-To/References from the thread (`replyHeaders`) so it threads in the
+recipient's mail app. Order matters: send → save the `EnquiryMessage` (`sentFrom` = the inbox
+address, `messageId`, `providerId = 'mailbox:<server id>'`) → append a copy to the mailbox's Sent
+folder over IMAP (marked read, Bcc kept). Hostinger does not save SMTP mail to Sent itself; the
+copy is best-effort and a failure is a warning toast ("Sent, but a copy could not be saved…"),
+never a failed send. Because the row exists before the copy is appended, the next sync recognises
+the copy by Message-ID and does not log it twice. A send that fails sends nothing, saves nothing,
+keeps the typed text and shows why (`describeSendError`) — it **never falls back** to the Placemaker
+address. Sending does not touch the `ProjectMailbox` row (sync backoff is unaffected).
+Answers arrive through the mailbox sync (about a minute while a tab is open): an inbound email
+joining a thread that holds an inbox-sent email marks the thread **unread** and re-opens it if
+closed (other connected-inbox mail still arrives already read); no admin alert email is sent.
+Delivery: there are no Resend reports for these emails, so they show plain "Sent", never green
+"Delivered" (`deliveryForEntry` with `sentFrom` → untracked). A recipient the SMTP server refuses
+outright is marked at send time; a bounce report that Hostinger returns to the mailbox is matched
+on the next sync (`applyBounces`: the report's `X-Hostinger-Mail-Id` equals the `ids=` value in the
+send's 250 reply) and marks those recipients bounced → "Not delivered", thread unread and
+re-opened, `enquiry.undelivered` audit entry with no actor (`via: 'mailbox'`). Bounce reports
+themselves are not logged as enquiries. Checked against a real Hostinger mailbox 2026-12-09 (send,
+Sent copy, real bounce). Not built: attachments, sending from Gmail/Microsoft 365 or other IMAP
+hosts, a per-user From, campaigns from the inbox (campaigns still go out via Resend).
 
 **Claude connector (2026-12-04):** a remote MCP server at `/api/mcp` that Claude (desktop, web and
 mobile apps — added under Customize → Connectors → Add custom connector) uses to set up a new
@@ -158,8 +193,10 @@ transaction. An email that did not get through marks the thread unread, re-opens
 `enquiry.undelivered` audit entry and puts "Not delivered" on its list row (while it is the
 thread's latest email sent from Placemaker). Statuses: `stored | unsent | sent | delayed |
 unconfirmed | delivered | complained | bounced | failed | suppressed` (`unsent` = no
-`RESEND_API_KEY`). Emails sent before this show plain "Sent"; logged copies (CC logging, connected
-mailboxes) show no sign; campaign emails are not tracked. Local testing: the Resend SDK honours
+`RESEND_API_KEY`). Emails sent before this show plain "Sent"; so do emails sent from a connected
+inbox (no Resend reports — a bounce is picked up from the mailbox instead, see "Sending from a
+connected inbox"); logged copies (CC logging, connected mailboxes) show no sign; campaign emails are
+not tracked. Local testing: the Resend SDK honours
 `RESEND_BASE_URL`, so a stand-in server can play delivery reports with no real email sent.
 
 **Removed 2026-11-30 — Guided tours** (explicit user decision): the authored map tours rebuilt in
@@ -216,7 +253,13 @@ the SCI cover (white plate above the title). Deliberately **not** on the public 
 the client's own site carries their brand). Whatever is uploaded (PNG/JPG/WebP/SVG) is redrawn in the
 browser as a trimmed PNG ≤ 800×400 (`prepareLogo` in `src/lib/project-logo.ts`) and stored under
 `logos/{projectId}/` on Blob; the PATCH only accepts that prefix (`isAllowedLogoUrl`, same idea as
-issue photos) because the server fetches the URL when it builds the SCI.
+issue photos) because the server fetches the URL when it builds the SCI. An SVG is read as text first
+(`drawableSvg`, 2026-12-08): every `<foreignObject>` is taken out, because Chrome and Safari refuse to
+read back a canvas such an SVG was drawn on ("The canvas has been tainted by cross-origin data") and
+a logo saved from Illustrator with its editing data always carries one; a size is added from the
+viewBox when none is stated; and a vector is drawn large whatever size it states, so a 100 px wide SVG
+is still stored at up to 800×400. An SVG that draws another SVG holding a `<foreignObject>` still
+can't be read (plain "try a PNG or JPG" message), and a file that comes out blank is refused.
 
 **Archived projects (2026-12-08):** `Project.status` is set in Settings → Status (Live / Closed /
 Archived). Closed and archived projects refuse every public submission (`src/lib/project-status.ts`).
@@ -325,7 +368,7 @@ non-blocking `npm audit` on every push/PR.
 | Enquiry | Public enquiry submissions (analyzed by AI; thread + outbound replies) |
 | Subscriber | Mailing-list contact per project (consent record + unsubscribe token) |
 | Campaign | Mailing-list email (draft → immutable sent record) |
-| ProjectMailbox | Project inbox read over IMAP (sealed password, per-folder cursors, scope; `connectedById` = who connected it) — always shared with the whole project, never one person's own |
+| ProjectMailbox | Project inbox read over IMAP, and sent from over SMTP in the Enquiries tab (sealed password, per-folder cursors, scope; `connectedById` = who connected it) — always shared with the whole project, never one person's own |
 | ConnectorGrant | One approved Claude connection (who approved it, which app, when last used, revoked or not) |
 | ConnectorToken | Hashed access and refresh tokens of a connection |
 | GeoLayer | GeoJSON boundaries |
@@ -448,7 +491,12 @@ Projects can receive form submissions from external websites:
 POST https://placemakerai.io/api/projects/{projectId}/feedback
 Body: { name, email, ...fields, gdprConsent: true }
 ```
-Requires `embedEnabled: true` on the project.
+Requires `embedEnabled: true` on the project. Responses land in Feedback Forms ("External
+Submissions"). A contact or enquiry form posts to `POST /api/embed/{projectId}/enquiries` instead
+(`submitterName`, `submitterEmail`, `subject`, `message`, `gdprConsent: true`; fields not in the
+contract are rejected) and becomes a thread in the Enquiries tab. Both endpoints are documented for
+the client's developer in one place — the Embed tab, "Already have a form on your site?"
+(`ApiEndpointPanel`, admins only; 2026-12-10). The Enquiries tab no longer carries its own card.
 
 ## Important Conventions
 

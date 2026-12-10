@@ -5,9 +5,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchJson } from '@/lib/fetch-json'
 import { useMailboxSync } from '@/hooks/useMailboxSync'
 import { Spinner } from '@/components/Spinner'
-import { ApiEndpointPanel } from '@/components/ApiEndpointPanel'
 import { ModalShell } from '@/components/ModalShell'
-import { CopyFields, NewEmailModal, SignatureModal, SignaturePreview } from './enquiry-compose'
+import {
+  CopyFields, NewEmailModal, SendFromSelect, SignatureModal, SignaturePreview, inboxSendWarning, useSendFrom,
+} from './enquiry-compose'
 import {
   describeDelivery, deliveryPollInterval, type DeliverySign, type DeliveryTone, type DeliveryView,
 } from '@/lib/delivery-rules'
@@ -47,6 +48,8 @@ interface ThreadEntry {
   deliveryStatus: string
   /** Set on emails sent from Placemaker. */
   delivery?: DeliveryView | null
+  /** The connected inbox an email written here went out from. */
+  sentFrom?: string | null
   attachments: unknown
   to: string[]
   cc: string[]
@@ -155,19 +158,6 @@ function DeliverySignLine({ sign }: { sign: DeliverySign }) {
   )
 }
 
-// The public enquiry endpoint's contract (src/app/api/embed/[id]/enquiries).
-const ENQUIRY_API_FIELDS = [
-  { name: 'submitterName', required: true, description: 'Full name' },
-  { name: 'submitterEmail', required: true, description: 'Email address — replies go here' },
-  { name: 'subject', required: true, description: 'Short summary' },
-  { name: 'message', required: true, description: 'The enquiry' },
-  { name: 'gdprConsent', required: true, description: 'Must be true — the person ticked your privacy consent box' },
-  { name: 'submitterPhone', description: 'Phone number' },
-  { name: 'submitterOrg', description: 'Organisation' },
-  { name: 'category', description: 'general (default), planning, objection, support or complaint' },
-  { name: 'mailingConsent', description: 'true adds them to the project mailing list — only if they opted in' },
-]
-
 const STATUS_FILTERS: Array<{ id: 'all' | EnquiryStatus; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'new', label: 'New' },
@@ -176,11 +166,10 @@ const STATUS_FILTERS: Array<{ id: 'all' | EnquiryStatus; label: string }> = [
 ]
 
 export function EnquiriesTab({
-  projectId, isAdmin, embedEnabled, focusEnquiryId, onFocusHandled, onOpenStakeholder,
+  projectId, isAdmin, focusEnquiryId, onFocusHandled, onOpenStakeholder,
 }: {
   projectId: string
   isAdmin: boolean
-  embedEnabled: boolean
   focusEnquiryId?: string | null
   onFocusHandled?: () => void
   onOpenStakeholder?: (stakeholderId: string) => void
@@ -337,24 +326,6 @@ export function EnquiriesTab({
       )}
       {editingSignature && <SignatureModal onClose={() => setEditingSignature(false)} />}
 
-      {isAdmin && (
-        <ApiEndpointPanel
-          title="Enquiry form API"
-          path={`/api/embed/${projectId}/enquiries`}
-          embedEnabled={embedEnabled}
-          fields={ENQUIRY_API_FIELDS}
-          example={{
-            submitterName: 'Jane Smith',
-            submitterEmail: 'jane@example.com',
-            subject: 'Question about the proposals',
-            message: 'Will there be a new bus stop on Church Road?',
-            category: 'general',
-            gdprConsent: true,
-            mailingConsent: false,
-          }}
-        />
-      )}
-
       {enquiries.length === 0 ? (
         <div className="card p-10 text-center">
           <Inbox size={32} className="mx-auto text-slate-300 mb-3" aria-hidden="true" />
@@ -497,6 +468,7 @@ function ThreadView({
   const [cc, setCc] = useState('')
   const [bcc, setBcc] = useState('')
   const [showCopies, setShowCopies] = useState(false)
+  const from = useSendFrom(projectId, isAdmin)
 
   const { data, isLoading, error } = useQuery<ThreadResponse>({
     queryKey: ['enquiry', projectId, enquiryId],
@@ -529,16 +501,18 @@ function ThreadView({
       fetchJson(`/api/projects/${projectId}/enquiries/${enquiryId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, cc, bcc }),
+        body: JSON.stringify({ body, cc, bcc, fromMailboxId: from.fromMailboxId }),
       }),
-    onSuccess: (res: { delivery?: 'sent' | 'skipped' | 'failed' }) => {
+    onSuccess: (res: { delivery?: 'sent' | 'skipped' | 'failed'; savedToSent?: boolean | null; refused?: string[] }) => {
       setReply('')
       setCc('')
       setBcc('')
       setShowCopies(false)
       queryClient.invalidateQueries({ queryKey: ['enquiry', projectId, enquiryId] })
       queryClient.invalidateQueries({ queryKey: ['enquiries', projectId] })
-      if (res?.delivery === 'sent') toast.success('Reply sent')
+      const warning = inboxSendWarning(res ?? {})
+      if (warning) toast.warning(warning)
+      else if (res?.delivery === 'sent') toast.success('Reply sent')
       else if (res?.delivery === 'skipped') toast.success('Reply saved (email sending not configured)')
       else toast.error('Reply saved, but the email failed to send')
     },
@@ -548,7 +522,7 @@ function ThreadView({
 
   const submitReply = () => {
     const body = reply.trim()
-    if (!body || sending.current) return
+    if (!body || sending.current || !from.ready) return
     sending.current = true
     sendReply.mutate(body)
   }
@@ -660,8 +634,9 @@ function ThreadView({
                   <span className="font-medium">{entry.authorName || (outbound ? 'You' : 'Correspondent')}</span>
                   {entry.isOriginal && <span className="opacity-75">· original enquiry</span>}
                 </div>
-                {(entry.to?.length > 0 || entry.cc?.length > 0 || entry.bcc?.length > 0) && (
+                {(entry.sentFrom || entry.to?.length > 0 || entry.cc?.length > 0 || entry.bcc?.length > 0) && (
                   <div className={`text-xs mb-1 ${outbound ? 'text-green-50' : 'text-slate-500'}`}>
+                    {entry.sentFrom && <div>From: {entry.sentFrom}</div>}
                     {entry.to?.length > 0 && <div>To: {entry.to.join(', ')}</div>}
                     {entry.cc?.length > 0 && <div>Cc: {entry.cc.join(', ')}</div>}
                     {entry.bcc?.length > 0 && <div>Bcc: {entry.bcc.join(', ')}</div>}
@@ -700,7 +675,16 @@ function ThreadView({
           )}
           <div className="mt-2 flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
-              <div className="flex items-center gap-3 text-xs text-slate-400">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-400">
+                {from.inboxes.length > 0 && (
+                  <label className="flex items-center gap-1.5 flex-shrink-0">
+                    From
+                    <SendFromSelect
+                      from={from}
+                      className="max-w-[16rem] rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-700 focus:ring-green-500 focus:border-green-500"
+                    />
+                  </label>
+                )}
                 <span className="truncate">To {enquiry.submitterEmail}</span>
                 {!showCopies && (
                   <button type="button" onClick={() => setShowCopies(true)} className="text-slate-500 hover:text-slate-700 hover:underline flex-shrink-0">
@@ -712,7 +696,7 @@ function ThreadView({
             </div>
             <button
               onClick={submitReply}
-              disabled={!reply.trim() || sendReply.isPending}
+              disabled={!reply.trim() || sendReply.isPending || !from.ready}
               className="btn-primary text-sm disabled:opacity-50 flex-shrink-0"
             >
               {sendReply.isPending ? <Spinner size="sm" /> : <Send size={15} aria-hidden="true" />}

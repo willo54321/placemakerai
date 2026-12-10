@@ -18,8 +18,10 @@ export interface AuditEntry {
   /**
    * Who did it, when that isn't the signed-in session — the Claude connector
    * acts for the super admin who approved it and has no session cookie.
+   * Null records nobody: something the system found by itself during a
+   * request that happens to be signed in.
    */
-  actor?: AuditActor
+  actor?: AuditActor | null
 }
 
 export interface AuditActor {
@@ -31,7 +33,7 @@ export async function logAudit(entry: AuditEntry): Promise<void> {
   try {
     // No session outside a request (seed scripts, cron): record the action
     // without an actor rather than losing the entry.
-    const user = entry.actor ?? (await getCurrentUser().catch(() => null))
+    const user = entry.actor !== undefined ? entry.actor : await getCurrentUser().catch(() => null)
     await prisma.auditLog.create({
       data: {
         projectId: entry.projectId ?? null,

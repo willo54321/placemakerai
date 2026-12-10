@@ -7,6 +7,12 @@
 // send call succeeded. Reports arrive more than once and out of order, so a
 // recipient's status only ever moves up RANK and a failure sticks.
 //
+// An email sent from a connected project inbox (mailbox-send.ts) goes through
+// that mailbox's own mail server, which sends no such reports: it says "Sent"
+// and never "Delivered". The one thing that is heard about it is a bounce
+// message arriving in the inbox (mailbox-sync.ts), which marks the recipients
+// it names as not delivered.
+//
 // The Enquiries tab imports this module: keep it free of server-only imports.
 
 const MINUTE_MS = 60 * 1000
@@ -60,7 +66,10 @@ export interface DeliveryReport {
 export interface DeliveryView {
   /** The message's `deliveryStatus`. */
   status: string
-  /** Whether the provider reports back on this email. Emails sent before delivery tracking are not. */
+  /**
+   * Whether the provider reports back on this email. Emails sent before
+   * delivery tracking, and emails sent from a connected inbox, are not.
+   */
   tracked: boolean
   recipients: RecipientDelivery[]
 }
@@ -362,7 +371,41 @@ export function applyReport(
   return { recipients, changed }
 }
 
-const OVERALL_ORDER: RecipientStatus[] = ['bounced', 'failed', 'suppressed', 'delayed', 'unconfirmed', 'sent', 'complained']
+/**
+ * Applies a bounce message that arrived in a connected inbox to the email it
+ * is about. Each address it names as failed is marked not delivered; an
+ * address that isn't on the list stands for the only recipient when there is
+ * just one (a forwarding address bounces under another name), and is added
+ * otherwise. Reading the same message again changes nothing.
+ */
+export function applyBounceMessage(
+  current: RecipientDelivery[],
+  failed: { address: string; said: string | null }[],
+  at?: string
+): { recipients: RecipientDelivery[]; changed: boolean } {
+  const recipients = current.slice()
+  let changed = false
+  for (const failure of failed) {
+    const address = normaliseAddress(failure.address)
+    if (!address) continue
+    let index = recipients.findIndex(entry => entry.address === address)
+    if (index === -1 && recipients.length === 1 && current.length === 1) index = 0
+    if (index !== -1 && isFailure(recipients[index].status)) continue
+    const info = failure.said ? clip(failure.said) : ''
+    const bounced: RecipientDelivery = {
+      address: index === -1 ? address : recipients[index].address,
+      status: 'bounced',
+      ...(at ? { at } : {}),
+      ...(info ? { info } : {}),
+    }
+    if (index === -1) recipients.push(bounced)
+    else recipients[index] = bounced
+    changed = true
+  }
+  return { recipients, changed }
+}
+
+const OVERALL_ORDER: RecipientStatus[] =['bounced', 'failed', 'suppressed', 'delayed', 'unconfirmed', 'sent', 'complained']
 
 /**
  * The status of the email as a whole: the worst news first, then whatever is
@@ -405,12 +448,16 @@ export function deliveryForEntry(message: {
   deliveryStatus: string
   providerId?: string | null
   deliveryRecipients?: unknown
+  sentFrom?: string | null
 }): DeliveryView | null {
   if (message.direction !== 'outbound' || message.externalId) return null
   const recipients = parseRecipients(message.deliveryRecipients) ?? []
   return {
     status: message.deliveryStatus,
-    tracked: !!message.providerId && recipients.length > 0,
+    // An email sent from a connected inbox keeps that mail server's id in
+    // providerId, but nothing reports on it: its recipient list is only
+    // written when one of them is refused or bounces.
+    tracked: !!message.providerId && !message.sentFrom && recipients.length > 0,
     recipients,
   }
 }
@@ -491,14 +538,37 @@ function saidFor(recipient: RecipientDelivery, tone: DeliveryTone): string | nul
   return tone === 'problem' || tone === 'warning' ? recipient.info ?? null : null
 }
 
-/** An email the provider does not report on: never "Delivered", whatever its stored status. */
-function describeUntracked(status: string): DeliverySign | null {
+function notDeliveredTo(failed: number, total: number): string {
+  if (failed < total) return `Not delivered to ${failed} of ${total} recipients`
+  return total === 2 ? 'Not delivered to either recipient' : `Not delivered to any of the ${total} recipients`
+}
+
+/**
+ * An email the provider does not report on: never "Delivered", whatever its
+ * stored status. The recipient list is only there for an email sent from a
+ * connected inbox that was refused or bounced, and names who it did not reach;
+ * nothing is known about the others, so they get no line.
+ */
+function describeUntracked(status: string, recipients: RecipientDelivery[]): DeliverySign | null {
   // 'stored' is a message that was never an email attempt (seeded and demo threads).
   if (status === 'stored') return null
   if (status === 'unsent') return sign('problem', "Not sent — email sending isn't set up")
   if (status === 'failed') return sign('problem', 'Not sent — the email failed to send')
-  if (isUndeliveredStatus(status)) return sign('problem', 'Not delivered')
-  return sign('plain', 'Sent')
+  if (!isUndeliveredStatus(status)) return sign('plain', 'Sent')
+
+  const failed = recipients.filter(recipient => isFailure(recipient.status))
+  if (failed.length === 0) return sign('problem', 'Not delivered')
+  if (recipients.length === 1) {
+    const state = recipientState(failed[0], false)
+    return sign('problem', state.label, { info: failed[0].info ?? null })
+  }
+  const lines = failed.map(recipient => ({
+    address: recipient.address,
+    text: recipientState(recipient, false).text,
+    tone: 'problem' as const,
+    info: recipient.info ?? null,
+  }))
+  return sign('problem', notDeliveredTo(failed.length, recipients.length), { lines })
 }
 
 /**
@@ -512,7 +582,7 @@ export function describeDelivery(
   now: number
 ): DeliverySign | null {
   if (!view) return null
-  if (!view.tracked) return describeUntracked(view.status)
+  if (!view.tracked) return describeUntracked(view.status, view.recipients)
 
   const recipients = view.recipients
   const sent = typeof sentAt === 'number' ? sentAt : Date.parse(sentAt)
@@ -539,15 +609,7 @@ export function describeDelivery(
     return { address: recipient.address, text: state.text, tone: state.tone, info: saidFor(recipient, state.tone) }
   })
 
-  if (failed > 0) {
-    const label =
-      failed < total
-        ? `Not delivered to ${failed} of ${total} recipients`
-        : total === 2
-          ? 'Not delivered to either recipient'
-          : `Not delivered to any of the ${total} recipients`
-    return sign('problem', label, { lines })
-  }
+  if (failed > 0) return sign('problem', notDeliveredTo(failed, total), { lines })
   if (delivered === total) {
     if (complained > 0) {
       return sign('warning', `Delivered — marked as spam by ${complained} of ${total} recipients`, { lines })

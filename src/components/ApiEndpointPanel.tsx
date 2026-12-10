@@ -13,18 +13,27 @@ export interface EndpointField {
 // developer to post their own website form into Placemaker.
 export function ApiEndpointPanel({
   title,
+  destination,
   path,
   fields,
   example,
   embedEnabled,
+  returns,
+  limits,
 }: {
   title: string
+  /** Where a submission ends up, so the developer picks the right endpoint. */
+  destination: string
   /** Path after the origin, e.g. `/api/embed/{id}/enquiries`. */
   path: string
   fields: EndpointField[]
   /** Example JSON body (pretty-printed into the snippet). */
   example: Record<string, unknown>
   embedEnabled: boolean
+  /** What the endpoint answers with, for the comment in the example code. */
+  returns: string
+  /** How the endpoint treats extra fields, and its rate limit. */
+  limits: string
 }) {
   const [copied, setCopied] = useState<'url' | 'code' | null>(null)
 
@@ -37,7 +46,7 @@ export function ApiEndpointPanel({
 })
   .then(res => res.json())
   .then(data => {
-    // 200: { success: true, reference } · 400: { error } naming each problem field
+    // ${returns}
   })`
 
   const copy = (what: 'url' | 'code') => {
@@ -49,10 +58,13 @@ export function ApiEndpointPanel({
   return (
     <div className="card p-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="font-semibold text-slate-900 flex items-center gap-2">
-          <Code size={16} className="text-slate-500" aria-hidden="true" />
-          {title}
-        </h3>
+        <div>
+          <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+            <Code size={16} className="text-slate-500" aria-hidden="true" />
+            {title}
+          </h3>
+          <p className="text-sm text-slate-500 mt-0.5">{destination}</p>
+        </div>
         {embedEnabled ? (
           <div className="flex gap-2">
             <button onClick={() => copy('url')} className="btn-secondary flex items-center gap-1.5 text-sm">
@@ -98,7 +110,7 @@ export function ApiEndpointPanel({
               <code>{code}</code>
             </pre>
             <p className="text-xs text-slate-500">
-              JSON body, callable from any website (CORS enabled). Unknown fields are rejected. Limited to 5 submissions per minute per visitor.
+              JSON body, callable from any website (CORS enabled). {limits}
             </p>
           </div>
         </details>

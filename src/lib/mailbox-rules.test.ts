@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import {
-  CURSOR_VERSION, attachmentsFromStructure, describeMailboxError, emailDate, findSentFolder, isPrivateAddress, isValidMailHost,
-  mailboxRow, mailProviderFromMx, parseHeaderBlock, planMailboxEmail, readCursors, scopeForEmail, toSequenceSet,
+  CURSOR_VERSION, attachmentsFromStructure, deliveryStatusPart, describeMailboxError, describeSendError, emailDate,
+  failedRecipients, findSentFolder, isPrivateAddress, isValidMailHost,
+  mailboxRow, mailProviderFromMx, parseHeaderBlock, planMailboxEmail, readCursors, replyHeaders, scopeForEmail, smtpMailId,
+  smtpServerFor,
+  toSequenceSet,
   type MailboxEmailMeta,
 } from './mailbox-rules'
 
@@ -238,6 +241,141 @@ describe('mailboxRow', () => {
     expect(mailboxRow({ ...base, connectedBy: { name: null, email: 'sam@agency.com' } }).connectedBy).toBe('sam@agency.com')
     expect(mailboxRow(base).connectedBy).toBeNull()
   })
+  it('says whether Placemaker can send from it', () => {
+    expect(mailboxRow(base).canSend).toBe(true)
+    expect(mailboxRow({ ...base, host: 'imap.gmail.com' }).canSend).toBe(false)
+  })
+})
+
+describe('smtpServerFor', () => {
+  it('knows the sending server of a Hostinger mailbox', () => {
+    expect(smtpServerFor('imap.hostinger.com', false)).toEqual({ host: 'smtp.hostinger.com', port: 465, secure: true })
+    expect(smtpServerFor(' IMAP.Hostinger.com ', false)).toEqual({ host: 'smtp.hostinger.com', port: 465, secure: true })
+  })
+  it('does not send from a mailbox on any other host', () => {
+    for (const host of ['imap.gmail.com', 'mail.example.co.uk', 'imap.hostinger.com.evil.example', 'constructor', '']) {
+      expect(smtpServerFor(host, false), host).toBeNull()
+    }
+  })
+  it('uses the stand-in server on this machine only in local testing', () => {
+    expect(smtpServerFor('127.0.0.1', true)).toEqual({ host: '127.0.0.1', port: 3025, secure: false })
+    expect(smtpServerFor('127.0.0.1', false)).toBeNull()
+    expect(smtpServerFor('localhost', false)).toBeNull()
+  })
+})
+
+describe('smtpMailId', () => {
+  it("reads the server's id for an email from its reply", () => {
+    expect(smtpMailId('250 2.0.0 OK ids=46fde289f2f811f1807bbc241197fd05')).toBe('46fde289f2f811f1807bbc241197fd05')
+    expect(smtpMailId('250 2.0.0 OK id=46FDE289F2F811F1 queued')).toBe('46fde289f2f811f1')
+  })
+  it('has nothing to go on when the reply names none', () => {
+    for (const response of ['250 2.0.0 OK', '250 OK ids=abc', 'ids= ', '250 queued as 46fde289f2f811f1', '', null, undefined]) {
+      expect(smtpMailId(response), String(response)).toBeNull()
+    }
+  })
+})
+
+describe('describeSendError', () => {
+  it('explains a failed send without leaking server detail', () => {
+    expect(describeSendError({ code: 'EAUTH', response: '535 5.7.8 Error: authentication failed' })).toMatch(/password was not accepted/)
+    expect(describeSendError({ code: 'ECONNECTION' })).toMatch(/couldn't be reached/)
+    expect(describeSendError({ code: 'ETIMEDOUT', command: 'CONN' })).toMatch(/couldn't be reached/)
+    expect(describeSendError({ code: 'ESOCKET', message: 'self-signed certificate' })).toMatch(/certificate/)
+    expect(describeSendError(new Error('10.0.0.3 said something odd'))).toBe('The email could not be sent from the inbox.')
+    expect(describeSendError(null)).toBe('The email could not be sent from the inbox.')
+  })
+  it("passes on the mail server's reason for refusing an email", () => {
+    expect(describeSendError({
+      code: 'EMESSAGE',
+      command: 'DATA',
+      response: '554 5.7.1 Recipient domain is reserved for documentation\r\n (RFC 2606) and cannot receive mail',
+    })).toBe("The inbox's mail server refused the email: 554 5.7.1 Recipient domain is reserved for documentation (RFC 2606) and cannot receive mail")
+    expect(describeSendError({ code: 'EENVELOPE' })).toBe("The inbox's mail server refused the email.")
+    expect(describeSendError({ code: 'EMESSAGE', response: 'x'.repeat(900) }).length).toBeLessThan(360)
+  })
+  it('does not call an email unsent when the server went quiet after taking it', () => {
+    expect(describeSendError({ code: 'ETIMEDOUT', command: 'DATA' })).toMatch(/Check the inbox's Sent folder/)
+  })
+})
+
+describe('deliveryStatusPart', () => {
+  // The body structure of a real bounce from Hostinger.
+  const bounce = {
+    type: 'multipart/report',
+    parameters: { boundary: 'b1', 'report-type': 'delivery-status' },
+    childNodes: [
+      { part: '1', type: 'text/plain' },
+      { part: '2', type: 'message/delivery-status', size: 1016 },
+    ],
+  }
+  it("finds the mail server's report in a bounce", () => {
+    expect(deliveryStatusPart(bounce)).toBe('2')
+    expect(deliveryStatusPart({
+      type: 'MULTIPART/REPORT',
+      parameters: { 'Report-Type': 'Delivery-Status' },
+      childNodes: [{ part: '1', type: 'text/plain' }, { part: '2', type: 'Message/Delivery-Status' }, { part: '3', type: 'message/rfc822' }],
+    })).toBe('2')
+  })
+  it('is not fooled by other email', () => {
+    expect(deliveryStatusPart(null)).toBeNull()
+    expect(deliveryStatusPart({ type: 'text/plain' })).toBeNull()
+    expect(deliveryStatusPart({ type: 'multipart/mixed', childNodes: bounce.childNodes })).toBeNull()
+    // A read receipt is a report too, of another kind.
+    expect(deliveryStatusPart({ ...bounce, parameters: { 'report-type': 'disposition-notification' } })).toBeNull()
+    expect(deliveryStatusPart({ ...bounce, childNodes: [{ part: '1', type: 'text/plain' }] })).toBeNull()
+  })
+})
+
+describe('failedRecipients', () => {
+  const report = [
+    'Reporting-MTA: dns; bounce.mail.hostinger.com',
+    'Arrival-Date: Tue, 08 Dec 2026 15:04:01 +0000',
+    '',
+    'Final-Recipient: rfc822;nobody@example.org',
+    'Action: failed',
+    'Status: 5.1.1',
+    'Remote-MTA: dns; mx1.example.org',
+    'Diagnostic-Code: smtp; 550 5.1.1 <nobody@example.org>: Recipient address rejected:',
+    ' User unknown in virtual mailbox table',
+    'Last-Attempt-Date: Tue, 08 Dec 2026 15:04:09 +0000',
+    '',
+  ].join('\r\n')
+
+  it('names who an email did not reach, and what their mail server said', () => {
+    expect(failedRecipients(report)).toEqual([{
+      address: 'nobody@example.org',
+      said: '550 5.1.1 <nobody@example.org>: Recipient address rejected: User unknown in virtual mailbox table',
+    }])
+  })
+  it('counts only recipients the server has given up on', () => {
+    const several = [
+      'Reporting-MTA: dns; mx.example.net',
+      '',
+      'Final-Recipient: rfc822; Jo@Example.org',
+      'Action: delayed',
+      'Status: 4.4.1',
+      '',
+      'Original-Recipient: rfc822;sam@example.org',
+      'Final-Recipient: rfc822;sam@forwarded.example',
+      'Action: failed',
+      'Status: 5.2.2',
+      '',
+      'Final-Recipient: rfc822;<alex@example.org>',
+      'Action: Failed',
+      '',
+      'Final-Recipient: rfc822;pat@example.org',
+      'Action: relayed',
+    ].join('\n')
+    expect(failedRecipients(several)).toEqual([
+      { address: 'sam@example.org', said: '5.2.2' },
+      { address: 'alex@example.org', said: null },
+    ])
+  })
+  it('reads nothing into text that is not a report', () => {
+    expect(failedRecipients('')).toEqual([])
+    expect(failedRecipients('Your message could not be delivered.\n\nAction: failed')).toEqual([])
+  })
 })
 
 describe('mailProviderFromMx', () => {
@@ -314,5 +452,44 @@ describe('scopeForEmail', () => {
     expect(plan(10)).toMatchObject({ direction: 'inbound' })
     expect(plan(120)).toEqual({ skip: 'not-stakeholder' })
     expect(plan(120, ['resident@example.org'])).toMatchObject({ direction: 'inbound' })
+  })
+})
+
+describe('replyHeaders', () => {
+  it("answers the correspondent's latest email and lists the thread in order", () => {
+    expect(
+      replyHeaders({ direction: 'inbound', messageId: '<a@x>' }, [
+        { direction: 'outbound', messageId: '<b@x>' },
+        { direction: 'inbound', messageId: '<c@x>' },
+        { direction: 'outbound', messageId: '<d@x>' },
+      ])
+    ).toEqual({ inReplyTo: '<c@x>', references: ['<a@x>', '<b@x>', '<c@x>', '<d@x>'] })
+  })
+  it('follows on from our own last email when the correspondent has not written', () => {
+    expect(
+      replyHeaders({ direction: 'outbound', messageId: null }, [
+        { direction: 'outbound', messageId: '<a@x>' },
+        { direction: 'outbound', messageId: null },
+        { direction: 'outbound', messageId: '<b@x>' },
+      ])
+    ).toEqual({ inReplyTo: '<b@x>', references: ['<a@x>', '<b@x>'] })
+  })
+  it('lists an email once when the thread and its first message are the same email', () => {
+    expect(
+      replyHeaders({ direction: 'outbound', messageId: '<a@x>' }, [{ direction: 'inbound', messageId: '<a@x>' }])
+    ).toEqual({ inReplyTo: '<a@x>', references: ['<a@x>'] })
+  })
+  it('has nothing to say for a thread that holds no emails', () => {
+    expect(replyHeaders({ direction: 'inbound', messageId: null }, [{ direction: 'outbound', messageId: null }])).toEqual({
+      inReplyTo: null,
+      references: [],
+    })
+  })
+  it('keeps only the most recent ids of a very long thread', () => {
+    const messages = Array.from({ length: 30 }, (_, i) => ({ direction: 'inbound', messageId: `<${i}@x>` }))
+    const { references, inReplyTo } = replyHeaders({ direction: 'inbound', messageId: null }, messages)
+    expect(references).toHaveLength(20)
+    expect(references[19]).toBe('<29@x>')
+    expect(inReplyTo).toBe('<29@x>')
   })
 })

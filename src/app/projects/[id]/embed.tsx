@@ -31,11 +31,26 @@ interface Project {
   feedbackForms?: FeedbackForm[]
 }
 
+// The public enquiry endpoint's contract (src/app/api/embed/[id]/enquiries).
+const ENQUIRY_API_FIELDS = [
+  { name: 'submitterName', required: true, description: 'Full name' },
+  { name: 'submitterEmail', required: true, description: 'Email address — replies go here' },
+  { name: 'subject', required: true, description: 'Short summary' },
+  { name: 'message', required: true, description: 'The enquiry' },
+  { name: 'gdprConsent', required: true, description: 'Must be true — the person ticked your privacy consent box' },
+  { name: 'submitterPhone', description: 'Phone number' },
+  { name: 'submitterOrg', description: 'Organisation' },
+  { name: 'category', description: 'general (default), planning, objection, support or complaint' },
+  { name: 'mailingConsent', description: 'true adds them to the project mailing list — only if they opted in' },
+]
+
+// The external form endpoint's contract (src/app/api/projects/[id]/feedback).
 const FEEDBACK_API_FIELDS = [
   { name: 'gdprConsent', required: true, description: 'Must be true — the person ticked your privacy consent box' },
   { name: 'name', description: 'Their name, if your form asks for it' },
   { name: 'email', description: 'Their email, if your form asks for it' },
   { name: '…your fields', description: 'Any other field on your form; new fields are detected automatically' },
+  { name: 'mailingConsent', description: 'true adds them to the project mailing list — only if they opted in and the form has an email field' },
 ]
 
 export function EmbedTab({
@@ -171,12 +186,30 @@ export function EmbedTab({
           <div>
             <h2 className="font-semibold text-slate-900">Already have a form on your site?</h2>
             <p className="text-sm text-slate-500 mt-1">
-              You don&apos;t need the embeds above. Post your existing form to this endpoint instead and the
-              responses arrive in Feedback Forms.
+              You don&apos;t need the embeds above. Post your existing form to one of these endpoints instead.
             </p>
           </div>
           <ApiEndpointPanel
-            title="Form submissions"
+            title="Contact or enquiry form"
+            destination="Arrives in Enquiries as a thread the team can reply to."
+            path={`/api/embed/${projectId}/enquiries`}
+            embedEnabled={embedEnabled}
+            fields={ENQUIRY_API_FIELDS}
+            example={{
+              submitterName: 'Jane Smith',
+              submitterEmail: 'jane@example.com',
+              subject: 'Question about the proposals',
+              message: 'Will there be a new bus stop on Church Road?',
+              category: 'general',
+              gdprConsent: true,
+              mailingConsent: false,
+            }}
+            returns="200: { success: true, reference } · 400: { error } naming each problem field"
+            limits="Fields not listed above are rejected. Limited to 20 submissions a minute from one IP address."
+          />
+          <ApiEndpointPanel
+            title="Feedback form or survey"
+            destination="Arrives in Feedback Forms as a response, counted in the charts."
             path={`/api/projects/${projectId}/feedback`}
             embedEnabled={embedEnabled}
             fields={FEEDBACK_API_FIELDS}
@@ -186,6 +219,8 @@ export function EmbedTab({
               comment: 'Support the new footpath',
               gdprConsent: true,
             }}
+            returns="200: { success: true, id } · 400: { error }"
+            limits="Limited to 10 submissions a minute from one IP address."
           />
         </section>
       )}

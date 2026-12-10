@@ -49,6 +49,7 @@
     "next": "^16.3.8",
     "next-auth": "^4.24.13",
     "node-html-parser": "^7.0.2",
+    "nodemailer": "10.6.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.4.299",
     "pizzip": "^3.3.0",
@@ -75,5 +76,10 @@
     "tailwindcss": "^3.4.1",
     "typescript": "^5.3.3",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "next-auth": {
+      "nodemailer": "$nodemailer"
+    }
   }
 }

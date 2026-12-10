@@ -867,6 +867,7 @@ export async function connectInbox(ctx: ToolContext, args: Args) {
     emails_logged: scope === 'all' ? 'every email' : 'emails with a stakeholder',
     note:
       'Placemaker is now reading the inbox and sent mail; the first emails appear on the project within a few minutes. ' +
-      'Everyone with access to the project can see them. Nothing in the mailbox is moved, flagged or deleted.',
+      'Everyone with access to the project can see them. Emails the team writes in the Enquiries tab are sent from ' +
+      'this address, with a copy saved in its Sent folder; nothing else in the mailbox is moved, flagged or deleted.',
   }
 }

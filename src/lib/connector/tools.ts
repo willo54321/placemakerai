@@ -191,8 +191,10 @@ const TOOLS: ToolDefinition[] = [
       'and sends are logged on the project. Only a shared project inbox — never one person\'s own mailbox: every ' +
       'email in it becomes visible to everyone with access to the project, including read-only client logins. ' +
       'Confirm that with the user before connecting. Only Hostinger mailboxes can be connected. The password is ' +
-      "the mailbox's own password; Placemaker signs in to check it, stores it encrypted and only ever reads the " +
-      'mailbox. Calling it again for the same address replaces the stored password.',
+      "the mailbox's own password; Placemaker signs in to check it and stores it encrypted. It reads the mailbox, " +
+      'and emails the team writes in the Enquiries tab are sent from this address with a copy saved in its Sent ' +
+      'folder; nothing else in the mailbox is changed. Tell the user that too. Calling it again for the same ' +
+      'address replaces the stored password.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -578,7 +578,6 @@ function ProjectPageContent(props: { params: Promise<{ id: string }> }) {
               <EnquiriesTab
                 projectId={params.id}
                 isAdmin={Boolean(isAdmin)}
-                embedEnabled={Boolean(project.embedEnabled)}
                 focusEnquiryId={focusItem?.kind === 'enquiry' ? focusItem.id : null}
                 onFocusHandled={clearFocus}
                 onOpenStakeholder={(id) => navigateTo('stakeholders', { kind: 'stakeholder', id })}

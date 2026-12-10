@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  applyBounceMessage,
   applyReport,
   checkDue,
   deliveryForEntry,
@@ -584,6 +585,75 @@ describe('deliveryForEntry', () => {
     expect(deliveryForEntry({ ...sent, deliveryRecipients: null })?.tracked).toBe(false)
     expect(deliveryForEntry({ ...sent, providerId: null, deliveryRecipients: initialRecipients([JO]) })?.tracked).toBe(false)
   })
+
+  it('does not follow an email sent from a connected inbox', () => {
+    const fromInbox = { ...sent, providerId: 'mailbox:46fde289f2f811f1807bbc241197fd05', sentFrom: 'info@example.org' }
+    expect(deliveryForEntry(fromInbox)).toEqual({ status: 'sent', tracked: false, recipients: [] })
+    // Once a bounce message has named who it did not reach, the list is passed on.
+    const recipients: RecipientDelivery[] = [{ address: JO, status: 'bounced', at: AT }]
+    expect(deliveryForEntry({ ...fromInbox, deliveryStatus: 'bounced', deliveryRecipients: recipients })).toEqual({
+      status: 'bounced',
+      tracked: false,
+      recipients,
+    })
+  })
+})
+
+describe('applyBounceMessage', () => {
+  const SAID = '550 5.1.1 <jo@example.com>: Recipient address rejected: User unknown in virtual mailbox table'
+
+  it('marks the recipient the bounce names', () => {
+    const { recipients, changed } = applyBounceMessage(initialRecipients([JO, SAM]), [{ address: JO, said: SAID }], AT)
+    expect(changed).toBe(true)
+    expect(recipients).toEqual([
+      { address: JO, status: 'bounced', at: AT, info: SAID },
+      { address: SAM, status: 'sent' },
+    ])
+    expect(overallStatus(recipients)).toBe('bounced')
+  })
+
+  it('matches addresses whatever their case', () => {
+    const { recipients } = applyBounceMessage(initialRecipients([JO]), [{ address: 'Jo@Example.com', said: null }])
+    expect(recipients).toEqual([{ address: JO, status: 'bounced' }])
+  })
+
+  it('changes nothing when the same bounce is read again', () => {
+    const first = applyBounceMessage(initialRecipients([JO, SAM]), [{ address: JO, said: SAID }], AT)
+    const again = applyBounceMessage(first.recipients, [{ address: JO, said: 'something else' }], LATER)
+    expect(again.changed).toBe(false)
+    expect(again.recipients).toEqual(first.recipients)
+  })
+
+  it('counts a bounce under another address against the only recipient', () => {
+    const { recipients, changed } = applyBounceMessage(initialRecipients([JO]), [{ address: 'forwarded@example.net', said: null }], AT)
+    expect(changed).toBe(true)
+    expect(recipients).toEqual([{ address: JO, status: 'bounced', at: AT }])
+  })
+
+  it('adds an address that is not on a longer list', () => {
+    const { recipients } = applyBounceMessage(
+      initialRecipients([JO, SAM]),
+      [{ address: 'forwarded@example.net', said: null }, { address: 'other@example.net', said: null }],
+      AT
+    )
+    expect(recipients.map(recipient => [recipient.address, recipient.status])).toEqual([
+      [JO, 'sent'],
+      [SAM, 'sent'],
+      ['forwarded@example.net', 'bounced'],
+      ['other@example.net', 'bounced'],
+    ])
+  })
+
+  it('shortens what the mail server said', () => {
+    const { recipients } = applyBounceMessage(initialRecipients([JO]), [{ address: JO, said: `550 ${'x'.repeat(500)}` }])
+    expect(recipients[0].info?.length).toBe(300)
+  })
+
+  it('changes nothing when the message names nobody', () => {
+    const current = initialRecipients([JO])
+    expect(applyBounceMessage(current, [])).toEqual({ recipients: current, changed: false })
+    expect(applyBounceMessage(current, [{ address: ' ', said: null }]).changed).toBe(false)
+  })
 })
 
 describe('describeDelivery — one recipient', () => {
@@ -772,6 +842,55 @@ describe('describeDelivery — emails the provider does not report on', () => {
       label: 'Not sent — the email failed to send',
     })
     expect(describeDelivery(untracked('bounced'), SENT_AT, NOW)).toMatchObject({ tone: 'problem', label: 'Not delivered' })
+  })
+
+  describe('sent from a connected inbox, then bounced', () => {
+    const SAID = '550 5.1.1 User unknown'
+    const bounced = (recipients: RecipientDelivery[]): DeliveryView => ({ status: 'bounced', tracked: false, recipients })
+
+    it('says why the only recipient did not get it', () => {
+      expect(describeDelivery(bounced([{ address: JO, status: 'bounced', at: AT, info: SAID }]), SENT_AT, NOW)).toEqual({
+        tone: 'problem',
+        label: "Not delivered — the recipient's mail server rejected it",
+        confirmedAt: null,
+        info: SAID,
+        lines: [],
+      })
+    })
+
+    it('names the recipients it did not reach and says nothing about the others', () => {
+      const some = bounced([
+        { address: JO, status: 'bounced', info: SAID },
+        { address: SAM, status: 'sent' },
+        { address: ALEX, status: 'sent' },
+      ])
+      expect(describeDelivery(some, SENT_AT, NOW)).toEqual({
+        tone: 'problem',
+        label: 'Not delivered to 1 of 3 recipients',
+        confirmedAt: null,
+        info: null,
+        lines: [{ address: JO, text: "Not delivered — the recipient's mail server rejected it", tone: 'problem', info: SAID }],
+      })
+    })
+
+    it('says when it reached nobody', () => {
+      const both = bounced([
+        { address: JO, status: 'bounced' },
+        { address: SAM, status: 'bounced' },
+      ])
+      expect(describeDelivery(both, SENT_AT, NOW)?.label).toBe('Not delivered to either recipient')
+      const all = bounced([
+        { address: JO, status: 'bounced' },
+        { address: SAM, status: 'bounced' },
+        { address: ALEX, status: 'bounced' },
+      ])
+      expect(describeDelivery(all, SENT_AT, NOW)?.label).toBe('Not delivered to any of the 3 recipients')
+    })
+
+    it('stays plain "Sent" until something comes back, however long that is', () => {
+      const waiting: DeliveryView = { status: 'sent', tracked: false, recipients: [] }
+      expect(describeDelivery(waiting, SENT_AT, SENT + 30 * DAY)).toMatchObject({ tone: 'plain', label: 'Sent' })
+    })
   })
 })
 

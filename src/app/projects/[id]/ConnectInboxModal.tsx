@@ -256,7 +256,8 @@ export function ConnectInboxModal({ projectId, onClose }: { projectId: string; o
           <ul className="text-sm text-slate-600 space-y-1.5 list-disc pl-5">
             <li>Every email in its Inbox and Sent folders from the last 3 months onwards is brought into this project’s Enquiries tab, and the last 12 months of emails with people in the stakeholder register. Newsletters and automatic replies are left out.</li>
             <li>Everyone with access to this project can read them. Emails with a stakeholder are also added to that stakeholder’s log.</li>
-            <li>Nothing in the mailbox is changed, and it can be disconnected in Settings at any time.</li>
+            <li>Emails written in the Enquiries tab are sent from this address, and a copy of each is saved in its Sent folder.</li>
+            <li>Nothing else in the mailbox is changed, and it can be disconnected in Settings at any time.</li>
           </ul>
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">

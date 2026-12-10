@@ -139,9 +139,16 @@ model EnquiryMessage {
   // provider's id for the email, where each recipient's copy has got to
   // ([{ address, status, at?, detail?, info? }] in To, CC, BCC order) and when
   // the provider was last asked about it directly.
+  //
+  // An email sent from a connected project inbox (src/lib/mailbox-send.ts)
+  // has sentFrom = that inbox's address. Nothing reports on it, so it stays
+  // 'sent': providerId is then 'mailbox:<the mail server's id for it>', which
+  // a bounce message arriving in the inbox is matched on, and
+  // deliveryRecipients is written only once a recipient is refused or bounces.
   providerId         String?
   deliveryRecipients Json?
   deliveryCheckedAt  DateTime?
+  sentFrom           String?
   attachments        Json? // [{ name, url, size, mime }]
   // Recipients other than the correspondent (staff-visible only). Replies
   // sent from Placemaker use cc/bcc; emails received via the project address

@@ -2,10 +2,11 @@ import { Prisma } from '@prisma/client'
 import type { Resend } from 'resend'
 import { prisma } from './db'
 import {
-  applyReport, checkDue, initialRecipients, isUndeliveredStatus, overallStatus, parseRecipients,
+  applyBounceMessage, applyReport, checkDue, initialRecipients, isUndeliveredStatus, overallStatus, parseRecipients,
   statusFromLastEvent, type DeliveryReport,
 } from './delivery-rules'
 import { getResend } from './email'
+import { MAILBOX_PROVIDER_ID_PREFIX } from './mailbox-rules'
 
 // Delivery tracking for emails sent from the Enquiries tab. The provider
 // accepting an email says nothing about it arriving, so the send routes store
@@ -14,6 +15,11 @@ import { getResend } from './email'
 // /api/inbound/resend) or, for a report that never came, by asking the
 // provider when someone opens the thread (refreshPendingDeliveries). What a
 // report means is decided in delivery-rules.ts.
+//
+// An email sent from a connected project inbox (mailbox-send.ts) is not
+// followed this way: that mail server reports nothing. It is stored by
+// inboxSentFields, and the only news of it is a bounce message arriving in the
+// inbox, which the mailbox sync hands to recordMailboxBounce.
 
 /**
  * The delivery fields to store on an email the Enquiries tab has just tried to
@@ -31,6 +37,27 @@ export function sentEmailFields(
     deliveryStatus: 'sent',
     providerId: result.id,
     deliveryRecipients: initialRecipients(addresses) as unknown as Prisma.InputJsonValue,
+  }
+}
+
+/**
+ * The delivery fields to store on an email that has just gone out through a
+ * connected inbox's own mail server. `mailId` is that server's id for it, kept
+ * so a bounce can be matched to it. Recipients the server refused on the spot
+ * are recorded as not delivered straight away; the rest are simply "sent".
+ */
+export function inboxSentFields(
+  sent: { mailId: string | null; rejected: { address: string; said: string | null }[] },
+  addresses: string[],
+  at = new Date()
+): { deliveryStatus: string; providerId?: string; deliveryRecipients?: Prisma.InputJsonValue } {
+  const providerId = sent.mailId ? { providerId: `${MAILBOX_PROVIDER_ID_PREFIX}${sent.mailId}` } : {}
+  if (sent.rejected.length === 0) return { deliveryStatus: 'sent', ...providerId }
+  const { recipients } = applyBounceMessage(initialRecipients(addresses), sent.rejected, at.toISOString())
+  return {
+    deliveryStatus: overallStatus(recipients),
+    ...providerId,
+    deliveryRecipients: recipients as unknown as Prisma.InputJsonValue,
   }
 }
 
@@ -94,9 +121,83 @@ export async function recordDeliveryReport(report: DeliveryReport): Promise<Deli
   })
 }
 
+/**
+ * Records a bounce message found in a connected inbox against the email it is
+ * about: the one that inbox's mail server gave this id when it was sent.
+ * `failed` are the recipients the bounce says it did not reach. Reading the
+ * same bounce twice changes nothing.
+ */
+export async function recordMailboxBounce(bounce: {
+  projectId: string
+  /** The mail server's id for the bounced email, as the bounce names it. */
+  mailId: string
+  failed: { address: string; said: string | null }[]
+  at: Date
+}): Promise<DeliveryOutcome> {
+  const where = {
+    providerId: `${MAILBOX_PROVIDER_ID_PREFIX}${bounce.mailId}`,
+    sentFrom: { not: null },
+    enquiry: { projectId: bounce.projectId },
+  }
+  return prisma.$transaction(async (tx): Promise<DeliveryOutcome> => {
+    // Holds the row, as recordDeliveryReport does, so two syncs reading the
+    // bounce together apply it one after the other.
+    const held = await tx.enquiryMessage.updateMany({ where, data: { providerId: where.providerId } })
+    if (held.count === 0) return { result: 'unknown' }
+
+    const message = await tx.enquiryMessage.findFirst({
+      where,
+      select: {
+        id: true,
+        deliveryStatus: true,
+        deliveryRecipients: true,
+        to: true,
+        cc: true,
+        bcc: true,
+        enquiry: { select: { id: true, projectId: true, status: true, submitterEmail: true } },
+      },
+    })
+    if (!message) return { result: 'unknown' }
+
+    const { enquiry } = message
+    const current =
+      parseRecipients(message.deliveryRecipients) ??
+      initialRecipients([...(message.to.length ? message.to : [enquiry.submitterEmail]), ...message.cc, ...message.bcc])
+    const { recipients, changed } = applyBounceMessage(current, bounce.failed, bounce.at.toISOString())
+    if (!changed) return { result: 'unchanged' }
+
+    const status = overallStatus(recipients)
+    await tx.enquiryMessage.update({
+      where: { id: message.id },
+      data: { deliveryStatus: status, deliveryRecipients: recipients as unknown as Prisma.InputJsonValue },
+    })
+    if (!isUndeliveredStatus(status) || isUndeliveredStatus(message.deliveryStatus)) return { result: 'updated' }
+
+    await tx.enquiry.update({
+      where: { id: enquiry.id },
+      data: { read: false, status: enquiry.status === 'closed' ? 'open' : enquiry.status },
+    })
+    return {
+      result: 'updated',
+      undelivered: { projectId: enquiry.projectId, enquiryId: enquiry.id, messageId: message.id, status },
+    }
+  })
+}
+
+/** Whether an email sent from a connected inbox has this mail-server id — the email a bounce naming it is about. */
+export async function isInboxSentEmail(projectId: string, mailId: string): Promise<boolean> {
+  const found = await prisma.enquiryMessage.findFirst({
+    where: { providerId: `${MAILBOX_PROVIDER_ID_PREFIX}${mailId}`, sentFrom: { not: null }, enquiry: { projectId } },
+    select: { id: true },
+  })
+  return found !== null
+}
+
 /** The fields of a thread message that decide whether to ask the provider about it. */
 export interface TrackedMessage {
   id: string
+  /** The connected inbox it was sent from, when it did not go through the provider. */
+  sentFrom?: string | null
   deliveryStatus: string
   providerId: string | null
   deliveryRecipients: unknown
@@ -126,7 +227,7 @@ export async function refreshPendingDeliveries(messages: TrackedMessage[], now =
 
   const due = messages
     .filter(message => {
-      if (!message.providerId) return false
+      if (!message.providerId || message.sentFrom) return false
       if (PENDING_STATUSES.indexOf(message.deliveryStatus) === -1) return false
       if (parseRecipients(message.deliveryRecipients)?.length !== 1) return false
       return checkDue(message.createdAt.getTime(), message.deliveryCheckedAt?.getTime() ?? null, now)

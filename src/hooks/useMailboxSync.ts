@@ -35,8 +35,9 @@ export function useMailboxSync(projectId: string) {
             body: '{}',
           }).catch(() => null)
           if (!res?.ok || cancelled) return
-          const result: { ingested: number; more: boolean } = await res.json()
-          if (result.ingested > 0) {
+          const result: { ingested: number; changed?: number; more: boolean } = await res.json()
+          // New mail, or a bounce that marked an email here as not delivered.
+          if (result.ingested > 0 || (result.changed ?? 0) > 0) {
             queryClient.invalidateQueries({ queryKey: ['stakeholders', projectId] })
             queryClient.invalidateQueries({ queryKey: ['stakeholder', projectId] })
             queryClient.invalidateQueries({ queryKey: ['enquiries', projectId] })

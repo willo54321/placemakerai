@@ -22,6 +22,8 @@ type ThreadEntry = {
   deliveryStatus: string
   /** Delivery of an email sent from Placemaker; null for everything else. */
   delivery: DeliveryView | null
+  /** The connected inbox an email written in Placemaker went out from; null when it went from the Placemaker address. */
+  sentFrom: string | null
   attachments: unknown
   to: string[]
   cc: string[]
@@ -68,6 +70,7 @@ export async function GET(
     authorEmail: enquiry.submitterEmail,
     deliveryStatus: 'delivered',
     delivery: null,
+    sentFrom: null,
     attachments: null,
     to: [],
     cc: [],
@@ -88,6 +91,7 @@ export async function GET(
       authorEmail: m.authorEmail,
       deliveryStatus: m.deliveryStatus,
       delivery: deliveryForEntry(m),
+      sentFrom: m.sentFrom,
       attachments: m.attachments,
       to: m.to,
       cc: m.cc,

@@ -572,7 +572,9 @@ type ListedMailbox = Omit<MailboxRow, 'lastSyncAt' | 'createdAt'> & { lastSyncAt
 
 // Project inboxes read over IMAP, so their Inbox and Sent mail is logged in
 // the enquiries inbox and the stakeholder log without CC'ing the project
-// address. Not rendered when the server can't encrypt mailbox passwords.
+// address. Emails written in the Enquiries tab can go out from one whose mail
+// server Placemaker can send through (`canSend`). Not rendered when the server
+// can't encrypt mailbox passwords.
 function ConnectedMailboxesSection({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
   const key = ['mailboxes', projectId]
@@ -688,6 +690,7 @@ function ConnectedMailboxesSection({ projectId }: { projectId: string }) {
               <div className="min-w-0">
                 <p className="text-sm font-medium text-slate-900 truncate">{m.email}</p>
                 {m.connectedBy && <p className="text-xs text-slate-500">Connected by {m.connectedBy}</p>}
+                {m.canSend && <p className="text-xs text-slate-500">Emails in the Enquiries tab can be sent from this address</p>}
                 {m.lastError ? (
                   <p className="text-xs text-red-600">{m.lastError}</p>
                 ) : (
